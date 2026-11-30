@@ -215,6 +215,11 @@ def compare(
 Rect = tuple[float, float, float, float]
 
 
+# Tiempo máximo por página para una expresión regular. Evita que un patrón con retroceso
+# catastrófico (p. ej. ``(a+)+$``) bloquee el programa (ReDoS).
+REGEX_TIMEOUT = 5.0
+
+
 def find_text(input: PathLike, terms: Iterable[str], *, regex: bool = False,
               ignore_case: bool = True, password: str | None = None) -> dict[int, list[Rect]]:
     """Devuelve las zonas (por página, base 0) donde aparecen los términos."""
@@ -223,28 +228,63 @@ def find_text(input: PathLike, terms: Iterable[str], *, regex: bool = False,
 
 
 def find_text_labeled(input: PathLike, terms: Iterable[str], *, regex: bool = False,
-                      ignore_case: bool = True, password: str | None = None) -> dict[int, list[tuple[Rect, str]]]:
-    """Como :func:`find_text`, pero cada zona va con el texto encontrado: ``{pag: [(rect, texto)]}``."""
+                      ignore_case: bool = True, password: str | None = None,
+                      timeout: float = REGEX_TIMEOUT,
+                      progress=None) -> dict[int, list[tuple[Rect, str]]]:
+    """Como :func:`find_text`, pero cada zona va con el texto encontrado: ``{pag: [(rect, texto)]}``.
+
+    ``progress(i, total)`` se llama por página; si devuelve ``False`` se cancela la búsqueda.
+    """
     with open_pdf(input, password, for_edit=False) as doc:
-        return {i: [(tuple(r), t) for r, t in hits] for i, hits in _find(doc, terms, regex, ignore_case).items()}
+        found = _find(doc, terms, regex, ignore_case, timeout=timeout, progress=progress)
+        return {i: [(tuple(r), t) for r, t in hits] for i, hits in found.items()}
 
 
-def _find(doc: pymupdf.Document, terms: Iterable[str], regex: bool,
-          ignore_case: bool) -> dict[int, list[tuple[pymupdf.Rect, str]]]:
+def _compile_patterns(terms: list[str], ignore_case: bool):
+    """Compila con el módulo ``regex`` (admite tiempo límite y libera el GIL); si no está, usa ``re``."""
+    try:
+        import regex as engine
+        supports_timeout = True
+    except ImportError:  # pragma: no cover - dependencia declarada en pyproject
+        engine, supports_timeout = re, False
+    flags = engine.IGNORECASE if ignore_case else 0
+    compiled = []
+    for t in terms:
+        try:
+            compiled.append((t, engine.compile(t, flags)))
+        except engine.error as exc:
+            raise ProcesadorPdfError(f"Expresión regular no válida «{t}»: {exc}") from exc
+    return compiled, supports_timeout
+
+
+def _regex_matches(compiled, text: str, supports_timeout: bool, timeout: float) -> set[str]:
+    needles: set[str] = set()
+    for term, pattern in compiled:
+        try:
+            if supports_timeout:
+                it = pattern.finditer(text, concurrent=True, timeout=timeout)
+            else:
+                it = pattern.finditer(text)
+            needles.update(m.group(0) for m in it if m.group(0).strip())
+        except TimeoutError:
+            raise ProcesadorPdfError(
+                f"La expresión «{term}» tarda demasiado en evaluarse (más de {timeout:g} s por página). "
+                "Probablemente tiene repeticiones anidadas, como (a+)+; simplifíquela.") from None
+    return needles
+
+
+def _find(doc: pymupdf.Document, terms: Iterable[str], regex: bool, ignore_case: bool, *,
+          timeout: float = REGEX_TIMEOUT, progress=None) -> dict[int, list[tuple[pymupdf.Rect, str]]]:
     terms = [t for t in terms if t]
-    flags = re.IGNORECASE if ignore_case else 0
-    if regex:
-        for t in terms:
-            try:
-                re.compile(t)
-            except re.error as exc:
-                raise ProcesadorPdfError(f"Expresión regular no válida «{t}»: {exc}") from exc
+    compiled, supports_timeout = _compile_patterns(terms, ignore_case) if regex else ([], False)
     hits: dict[int, list[tuple[pymupdf.Rect, str]]] = {}
+    total = doc.page_count
     for page in doc:
+        if progress is not None and progress(page.number, total) is False:
+            raise ProcesadorPdfError("Búsqueda cancelada")
         found: list[tuple[pymupdf.Rect, str]] = []
         if regex:
-            text = page.get_text("text")
-            needles = {m.group(0) for t in terms for m in re.finditer(t, text, flags) if m.group(0).strip()}
+            needles = _regex_matches(compiled, page.get_text("text"), supports_timeout, timeout)
         else:
             needles = set(terms)
         for needle in sorted(needles):

@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QApplication
 
 from procesador_pdf import branding
 
+from . import tempfiles
 from .about import app_icon
 from .main_window import MainWindow
 
@@ -23,6 +24,7 @@ def main(argv: list[str] | None = None) -> int:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"{branding.APP_ID}.{branding.VERSION}")
         except Exception:
             pass
+    tempfiles.sweep_stale()
     win = MainWindow()
     for path in argv[1:]:
         win.open_file(path)

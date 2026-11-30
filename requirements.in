@@ -1,0 +1,7 @@
+# Versiones fijadas de requirements.lock. Para actualizar: cambie aqui y regenere el lock.
+pymupdf==2.2
+pyhanko==0.38.2
+pyhanko-certvalidator==0.33.0
+cryptography==50.0.2
+regex==2026.11.30
+PySide6==6.12.0

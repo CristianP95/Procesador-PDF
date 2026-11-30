@@ -4,6 +4,9 @@ REM Procesador PDF - inicia la aplicacion. La primera vez crea el entorno e inst
 cd /d "%~dp0"
 title Procesador PDF
 
+REM No ejecutar programas de la carpeta actual con el nombre de python/py (secuestro de binarios)
+set "NoDefaultCurrentDirectoryInExePath=1"
+
 REM 1) Buscar Python (lanzador "py" o "python" real, no el atajo de Microsoft Store)
 set "PY="
 where py >nul 2>&1 && set "PY=py -3"
@@ -35,19 +38,27 @@ if not exist ".venv\Scripts\python.exe" (
     )
 )
 
-REM 3) Instalar dependencias (solo hasta que termine bien una vez)
-if not exist ".venv\.instalado" (
+REM 3) Instalar dependencias (se repite si cambia requirements.lock)
+fc /b requirements.lock ".venv\.instalado" >nul 2>&1
+if errorlevel 1 (
     echo Instalando dependencias, puede tardar unos minutos...
-    ".venv\Scripts\python.exe" -m pip install --upgrade pip
-    ".venv\Scripts\python.exe" -m pip install -e ".[gui,dev]"
+    ".venv\Scripts\python.exe" -c "import sys; sys.exit(0 if sys.version_info[:2] in ((3,12),(3,13)) else 1)"
+    if errorlevel 1 (
+        echo [AVISO] Las versiones verificadas de requirements.lock son para Python 3.12 o 3.13.
+        echo Con esta version de Python se instalan sin verificacion de hash.
+        ".venv\Scripts\python.exe" -m pip install -e ".[gui]"
+    ) else (
+        ".venv\Scripts\python.exe" -m pip install --require-hashes --only-binary=:all: -r requirements.lock
+    )
     if errorlevel 1 (
         echo [ERROR] Fallo la instalacion de dependencias. Revise su conexion a Internet.
         goto :fallo
     )
-    echo ok> ".venv\.instalado"
+    copy /y requirements.lock ".venv\.instalado" >nul
 )
 
-REM 4) Abrir la aplicacion
+REM 4) Abrir la aplicacion (el codigo se usa directamente desde la carpeta src)
+set "PYTHONPATH=%~dp0src"
 echo Abriendo Procesador PDF...
 ".venv\Scripts\python.exe" -m procesador_pdf %*
 if errorlevel 1 (

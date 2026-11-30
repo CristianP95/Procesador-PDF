@@ -4,6 +4,27 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/). Mientras la versión sea 0.x la interfaz
 de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 
+## [0.6.1] - 2026-11-30
+
+### Seguridad
+- Las copias temporales de los documentos (versiones para deshacer y copias con cambios sin
+  guardar, que pueden contener información aún sin censurar) se guardan en una carpeta por
+  pestaña y se borran al cerrar la pestaña, al cerrar la aplicación y al terminar el proceso.
+  Al iniciar se borran las carpetas de sesiones anteriores que no se cerraron bien.
+- El sello de tiempo usa por defecto `https://timestamp.digicert.com`. La ventana de firma
+  advierte si la dirección del servidor de sellado usa `http://` sin cifrar.
+- La búsqueda con expresiones regulares para censurar se ejecuta en segundo plano, con límite
+  de tiempo por página y opción de cancelar: un patrón con retroceso catastrófico ya no congela
+  la ventana (ReDoS). Se usa el módulo `regex`, que admite tiempo límite.
+- Los certificados dañados en la carpeta de confianza se registran en el log, se informan en
+  la verificación de firmas y se muestran en «Certificados de confianza», donde se pueden quitar.
+- `construir_exe.bat` descarga los datos de OCR de una versión fija de tessdata_fast y comprueba
+  su SHA-256; si no coincide, borra el archivo y detiene la construcción.
+- `ejecutar.bat` y `construir_exe.bat` activan `NoDefaultCurrentDirectoryInExePath` antes de
+  buscar Python, para no ejecutar programas de la carpeta actual con ese nombre.
+- Dependencias fijadas con versión exacta y hash SHA-256 en `requirements.lock` (aplicación) y
+  `requirements-build.lock` (ejecutable); los scripts instalan con `pip --require-hashes`.
+
 ## [0.6.0] - 2026-11-25
 
 ### Agregado

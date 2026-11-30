@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
+from .worker import run_busy
+
 if TYPE_CHECKING:
     from .document_tab import DocumentTab
 
@@ -103,8 +105,15 @@ class CensorPanel(QWidget):
         if not terms:
             self.search_result.setText("<span style='color:#b00'>Escriba al menos un texto.</span>")
             return
+        regex = self.regex.isChecked()
         try:
-            n_found, n_new, pages = self.tab.search_and_mark(terms, self.regex.isChecked())
+            hits = None
+            if regex:
+                # Las expresiones regulares se evalúan en otro hilo, con tiempo límite por página y
+                # opción de cancelar, para que un patrón costoso no congele la ventana (ReDoS).
+                hits = run_busy(self, "Censurar", "Buscando coincidencias…", self.tab.find_hits,
+                                terms, True, progress=True, cancellable=True)
+            n_found, n_new, pages = self.tab.search_and_mark(terms, regex, hits=hits)
         except Exception as exc:
             self.search_result.setText(f"<span style='color:#b00'>{exc}</span>")
             return

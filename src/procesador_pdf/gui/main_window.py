@@ -21,6 +21,7 @@ from .document_tab import DocumentTab
 from .about import AboutDialog, app_icon, logo
 from .edit_dialogs import FormDialog, WatermarkDialog
 from .worker import run_busy
+from . import tempfiles
 
 
 class MainWindow(QMainWindow):
@@ -264,6 +265,7 @@ class MainWindow(QMainWindow):
             if r == QMessageBox.Cancel or (r == QMessageBox.Save and not self.save()):
                 return
         self.tabs.removeTab(index)
+        tab.release()
         tab.deleteLater()
         self._update_actions()
 
@@ -275,6 +277,7 @@ class MainWindow(QMainWindow):
             if self.tabs.count() == n:
                 event.ignore()
                 return
+        tempfiles.cleanup_all()
         event.accept()
 
     def dragEnterEvent(self, e):

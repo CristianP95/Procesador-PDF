@@ -16,6 +16,7 @@ from .integrity import VerifyResult, certificate_path, certify, file_hash, verif
 from .security import (CompareResult, PageDiff, compare, find_text, find_text_labeled, generate_password,
                        is_encrypted, permissions, protect, redact, unlock)
 from .signing import (DEFAULT_TSA, SignatureStatus, check_password_strength, create_certificate,
+                      damaged_trusted_certificates,
                       export_public_certificate, sign, signer_certificate, trust_certificate, trust_dir,
                       trusted_certificates, untrust_certificate, verify_signatures)
 
@@ -34,6 +35,6 @@ __all__ = [
     "COMPRESS_LEVELS", "SizeReport", "SizeAnalysis", "RepairReport", "OcrReport",
     "create_certificate", "check_password_strength", "sign", "verify_signatures", "SignatureStatus",
     "export_public_certificate", "trust_certificate", "untrust_certificate", "trusted_certificates",
-    "trust_dir", "signer_certificate", "DEFAULT_TSA",
+    "trust_dir", "signer_certificate", "DEFAULT_TSA", "damaged_trusted_certificates",
     "file_hash", "certify", "verify", "certificate_path", "VerifyResult",
 ]

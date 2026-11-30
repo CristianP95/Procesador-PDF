@@ -56,7 +56,7 @@ def test_about_dialog_and_logo(qapp):
     from procesador_pdf.gui.about import AboutDialog, app_icon
     from procesador_pdf.gui.main_window import MainWindow
     assert branding.asset("app.png").exists() and branding.asset("autor.png").exists() and not app_icon().isNull()
-    assert "## [0.6.0]" in branding.changelog()
+    assert "## [0.6.0]" in branding.changelog() and f"## [{branding.VERSION}]" in branding.changelog()
     dlg = AboutDialog()
     assert branding.VERSION == __version__ and dlg.tabs.count() == 2
     w = MainWindow()

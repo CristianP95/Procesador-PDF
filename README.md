@@ -29,17 +29,23 @@ descomprímalo y abra `ProcesadorPDF.exe`. No necesita Python.
 
 ### Desde el código fuente
 
-Requiere Python 3.10 o superior.
+Requiere Python 3.12 o 3.13 (las versiones verificadas de las dependencias).
 
 ```bat
 git clone https://github.com/CristianP95/Procesador-PDF.git
 cd Procesador-PDF
 python -m venv .venv
-.venv\Scripts\python -m pip install -e ".[gui]"
+.venv\Scripts\python -m pip install --require-hashes -r requirements.lock
+.venv\Scripts\python -m pip install --no-deps -e .
 .venv\Scripts\python -m procesador_pdf
 ```
 
 En Windows también puede usar `ejecutar.bat`, que crea el entorno la primera vez.
+
+`requirements.lock` fija la versión exacta y el hash SHA-256 de cada dependencia, de modo que pip
+rechaza cualquier paquete distinto al revisado. `requirements-build.lock` agrega PyInstaller para
+construir el ejecutable. Para actualizar las versiones, edite `requirements.in` y regenere el
+archivo con el comando indicado en su encabezado.
 
 Para reconocer texto se necesitan los datos de Tesseract: el ejecutable ya los incluye; desde el
 código fuente, `construir_exe.bat` los descarga en `tessdata/`, o puede instalar

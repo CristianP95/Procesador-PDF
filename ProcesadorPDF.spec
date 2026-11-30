@@ -24,7 +24,7 @@ a = Analysis(
     ["lanzador.py"],
     pathex=["src"],
     datas=datas,
-    hiddenimports=collect_submodules("pyhanko") + collect_submodules("pyhanko_certvalidator"),
+    hiddenimports=["regex"] + collect_submodules("pyhanko") + collect_submodules("pyhanko_certvalidator"),
     excludes=excluir,
     noarchive=False,
 )

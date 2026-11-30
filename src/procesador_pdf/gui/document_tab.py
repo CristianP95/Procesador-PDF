@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import copy
 import shutil
-import tempfile
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from procesador_pdf import core
 
+from . import tempfiles
 from .censor_panel import CensorPanel
 from .page_widgets import PageList, PageView
 
@@ -47,19 +47,6 @@ class Mark:
 def _to_qpixmap(pix: pymupdf.Pixmap) -> QPixmap:
     img = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
     return QPixmap.fromImage(img)
-
-
-_SNAP_DIR: Path | None = None
-
-
-def _snapshot(path: Path) -> Path:
-    """Copia de seguridad de una versión del archivo (para deshacer tras guardar)."""
-    global _SNAP_DIR
-    if _SNAP_DIR is None:
-        _SNAP_DIR = Path(tempfile.mkdtemp(prefix="procesador_pdf_versiones_"))
-    dst = _SNAP_DIR / f"{len(list(_SNAP_DIR.iterdir())):05d}_{path.name}"
-    shutil.copyfile(path, dst)
-    return dst
 
 
 PERM_NAMES = {"imprimir": "imprimir", "copiar": "copiar", "modificar": "modificar", "comentar": "comentar"}
@@ -90,6 +77,9 @@ class DocumentTab(QWidget):
         self._redo: list[tuple] = []
         self._file_undo: list[tuple] = []     # versiones guardadas: (copia, estado, undo, redo, desc)
         self._file_redo: list[tuple] = []
+        self._temp_dir: Path | None = None    # versiones y copias con cambios; se borra al cerrar
+        self._materialized: Path | None = None
+        self._materialized_count = 0
         self.read_only = False     # documento con restricciones y sin contraseña de propietario
         self.restrictions: dict[str, bool] = {}
         self.signed = False        # tiene firmas digitales (editar las invalida)
@@ -269,9 +259,32 @@ class DocumentTab(QWidget):
         self.split.setSizes([pages_w, max(200, total - pages_w - panel), panel])
 
     def closeEvent(self, e):
+        self.release()
+        super().closeEvent(e)
+
+    def release(self):
+        """Cierra el documento y borra sus copias temporales (versiones y cambios sin guardar)."""
         if self._doc is not None:
             self._doc.close()
-        super().closeEvent(e)
+            self._doc = None
+        self._file_undo.clear()
+        self._file_redo.clear()
+        self._materialized = None
+        tempfiles.remove(self._temp_dir)
+        self._temp_dir = None
+
+    def _temp(self) -> Path:
+        if self._temp_dir is None or not self._temp_dir.exists():
+            self._temp_dir = tempfiles.make_dir()
+        return self._temp_dir
+
+    def _snapshot(self, path: Path) -> Path:
+        """Copia de seguridad de una versión del archivo (para deshacer tras guardar)."""
+        folder = self._temp() / "versiones"
+        folder.mkdir(exist_ok=True)
+        dst = folder / f"{len(list(folder.iterdir())):05d}_{path.name}"
+        shutil.copyfile(path, dst)
+        return dst
 
     def _on_order_changed(self):
         self._renumber()
@@ -435,9 +448,18 @@ class DocumentTab(QWidget):
         self.censor.hide()
         self.show_preview()
 
-    def search_and_mark(self, terms: list[str], regex: bool) -> tuple[int, int, str]:
-        """Busca los textos y los agrega como zonas pendientes. Devuelve (encontradas, nuevas, páginas)."""
-        hits = core.find_text_labeled(self._source, terms, regex=regex, password=self.password)
+    def find_hits(self, terms: list[str], regex: bool, progress=None) -> dict:
+        """Busca los textos en el documento (no toca la interfaz: puede ejecutarse en otro hilo)."""
+        return core.find_text_labeled(self._source, terms, regex=regex, password=self.password,
+                                      progress=progress)
+
+    def search_and_mark(self, terms: list[str], regex: bool, hits: dict | None = None) -> tuple[int, int, str]:
+        """Busca los textos y los agrega como zonas pendientes. Devuelve (encontradas, nuevas, páginas).
+
+        Si ya se tienen los resultados (``hits``, p. ej. de una búsqueda en segundo plano), solo se marcan.
+        """
+        if hits is None:
+            hits = self.find_hits(terms, regex)
         total = sum(len(v) for v in hits.values())
         new = self.add_text_redactions(hits)
         pos = self.position_of_pages()
@@ -570,7 +592,7 @@ class DocumentTab(QWidget):
     def _jump_version(self, from_stack: list, to_stack: list):
         """Cambia a otra versión guardada conservando su historial de cambios pendientes."""
         snap, state, undo, redo, label = from_stack.pop()
-        to_stack.append((_snapshot(self._source), self._state(), list(self._undo), list(self._redo), label))
+        to_stack.append((self._snapshot(self._source), self._state(), list(self._undo), list(self._redo), label))
         self._source = snap
         self.reload(from_disk=False)
         self._undo, self._redo = undo, redo
@@ -733,14 +755,23 @@ class DocumentTab(QWidget):
         """Ruta con el contenido actual: el original o una copia temporal con los cambios."""
         if not self._modified:
             return self._source
-        tmp = Path(tempfile.mkdtemp(prefix="procesador_pdf_")) / self.path.name
-        return self.write_to(tmp)
+        folder = self._temp() / "cambios"
+        folder.mkdir(exist_ok=True)
+        if self._materialized is not None:
+            try:
+                self._materialized.unlink(missing_ok=True)
+            except OSError:
+                pass        # aún abierto por otra operación; se borra al cerrar la pestaña
+        self._materialized_count += 1
+        tmp = folder / f"{self._materialized_count:05d}_{self.path.name}"
+        self._materialized = self.write_to(tmp)
+        return self._materialized
 
     def save(self, output: str | Path | None = None) -> Path:
         label = "guardar"
         if self.has_redactions:
             label = "aplicar censura"
-        before = (_snapshot(self._source), self._state(), list(self._undo), list(self._redo), label)
+        before = (self._snapshot(self._source), self._state(), list(self._undo), list(self._redo), label)
         out = self.write_to(output or self.path)
         self.path = Path(out)
         self.reload()

@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import io
+import logging
 import os
 from dataclasses import dataclass, field as dc_field
 from pathlib import Path
@@ -25,7 +26,9 @@ from pathlib import Path
 from ._io import PathLike
 from .errors import PasswordError, ProcesadorPdfError
 
-DEFAULT_TSA = "http://timestamp.digicert.com"
+DEFAULT_TSA = "https://timestamp.digicert.com"
+
+log = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------- certificados
@@ -146,6 +149,27 @@ def trusted_certificates() -> list[Path]:
     return sorted(p for p in trust_dir().glob("*") if p.suffix.lower() in (".cer", ".crt", ".pem", ".der"))
 
 
+def damaged_trusted_certificates() -> list[tuple[Path, str]]:
+    """Archivos de la carpeta de confianza que no se pueden leer como certificado: ``(ruta, motivo)``."""
+    bad = []
+    for p in trusted_certificates():
+        try:
+            _load_x509(p.read_bytes())
+        except Exception as exc:
+            bad.append((p, _reason(exc)))
+    return bad
+
+
+def _reason(exc: Exception) -> str:
+    return str(exc).strip() or type(exc).__name__
+
+
+def _report_damaged(path: Path, exc: Exception) -> str:
+    reason = _reason(exc)
+    log.warning("Certificado de confianza dañado o ilegible, se ignora: %s (%s)", path, reason)
+    return f"{path.name} ({reason})"
+
+
 def trust_certificate(cert: PathLike | bytes, name: str | None = None) -> Path:
     """Agrega un certificado público (.cer/.pem o bytes DER) a la lista de confianza."""
     from cryptography.hazmat.primitives.serialization import Encoding
@@ -166,7 +190,8 @@ def untrust_certificate(fingerprint: str) -> bool:
     for p in trusted_certificates():
         try:
             der = _load_x509(p.read_bytes()).public_bytes(Encoding.DER)
-        except Exception:
+        except Exception as exc:
+            _report_damaged(p, exc)
             continue
         if _fingerprint(der).replace(":", "") == target:
             p.unlink()
@@ -325,8 +350,6 @@ def verify_signatures(path: PathLike, trusted_certs: list[PathLike] | None = Non
     Se consideran de confianza los certificados de ``trusted_certs`` y los de la lista del usuario
     (:func:`trust_certificate`).
     """
-    import logging
-
     from pyhanko.keys import load_cert_from_pemder
     from pyhanko.pdf_utils.reader import PdfFileReader
     from pyhanko.sign.validation import validate_pdf_signature
@@ -336,11 +359,12 @@ def verify_signatures(path: PathLike, trusted_certs: list[PathLike] | None = Non
     logging.getLogger("pyhanko").setLevel(logging.CRITICAL)  # los avisos se informan abajo
     logging.getLogger("pyhanko_certvalidator").setLevel(logging.CRITICAL)
     roots = []
+    damaged = []
     for c in list(trusted_certs or []) + trusted_certificates():
         try:
             roots.append(load_cert_from_pemder(str(c)))
-        except Exception:
-            pass
+        except Exception as exc:
+            damaged.append(_report_damaged(Path(c), exc))
     vc = ValidationContext(trust_roots=roots, allow_fetching=False)
     now = dt.datetime.now(dt.timezone.utc)
     result = []
@@ -391,6 +415,9 @@ def verify_signatures(path: PathLike, trusted_certs: list[PathLike] | None = Non
                                  f"({'válido' if s.timestamp_ok else 'no verificado'}).")
             else:
                 s.details.append("Sin sello de tiempo: la fecha la indicó el equipo del firmante.")
+            for d in damaged:
+                s.details.append(f"Certificado de confianza dañado, no se tuvo en cuenta: {d}. "
+                                 "Bórrelo e impórtelo de nuevo en Certificados de confianza.")
             result.append(s)
     return result
 

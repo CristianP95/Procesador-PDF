@@ -461,7 +461,11 @@ class SignDialog(QDialog):
         self.tsa.setToolTip("Un servidor de sellado de tiempo (RFC 3161) certifica la fecha y hora de la firma;\n"
                             "así no depende del reloj de este equipo.")
         self.tsa_url = QLineEdit(core.DEFAULT_TSA)
+        self.tsa_warning = _wlabel("")
+        self.tsa_warning.setStyleSheet("color: #b00; font-weight: bold;")
         self.tsa.toggled.connect(self.tsa_url.setEnabled)
+        self.tsa.toggled.connect(self._check_tsa)
+        self.tsa_url.textChanged.connect(self._check_tsa)
         self.tsa_url.setEnabled(False)
         form = QFormLayout(self)
         form.addRow(_wlabel(
@@ -480,7 +484,17 @@ class SignDialog(QDialog):
         form.addRow(self.lock)
         form.addRow(self.tsa)
         form.addRow("Servidor de sellado:", self.tsa_url)
+        form.addRow("", self.tsa_warning)
         form.addRow(_buttons(self, "Firmar"))
+        self._check_tsa()
+
+    def _check_tsa(self, *_):
+        url = self.tsa_url.text().strip().lower()
+        insecure = self.tsa.isChecked() and url.startswith("http://")
+        self.tsa_warning.setText("Advertencia: esta dirección usa http:// sin cifrar. La solicitud del sello "
+                                 "viaja a la vista de terceros; use una dirección https:// si el servidor "
+                                 "la ofrece." if insecure else "")
+        self.tsa_warning.setVisible(insecure)
 
     def _pick(self):
         p, _ = QFileDialog.getOpenFileName(self, "Certificado", "", "Certificados (*.p12 *.pfx)")
@@ -833,12 +847,17 @@ class TrustDialog(QDialog):
                 try:
                     c = x509.load_pem_x509_certificate(data)
                 except ValueError:
-                    continue
+                    continue      # se lista abajo como dañado
             from cryptography.hazmat.primitives.serialization import Encoding
             fp = hashlib.sha256(c.public_bytes(Encoding.DER)).hexdigest().upper()
             fp = ":".join(fp[i:i + 2] for i in range(0, len(fp), 2))
             it = QListWidgetItem(f"{c.subject.rfc4514_string()}\n   huella {fp[:47]}…  ·  vence {c.not_valid_after_utc.date()}")
             it.setData(Qt.UserRole, fp)
+            self.list.addItem(it)
+        for p, reason in core.damaged_trusted_certificates():
+            it = QListWidgetItem(f"DAÑADO, no se usa: {p.name}\n   {reason}")
+            it.setForeground(Qt.red)
+            it.setData(Qt.UserRole, str(p))
             self.list.addItem(it)
 
     def _add(self):
@@ -853,5 +872,10 @@ class TrustDialog(QDialog):
     def _remove(self):
         it = self.list.currentItem()
         if it and QMessageBox.question(self, "Quitar", "¿Dejar de confiar en este certificado?") == QMessageBox.Yes:
-            core.untrust_certificate(it.data(Qt.UserRole))
+            key = it.data(Qt.UserRole)
+            damaged = {str(p) for p, _ in core.damaged_trusted_certificates()}
+            if key in damaged:
+                Path(key).unlink(missing_ok=True)
+            else:
+                core.untrust_certificate(key)
             self._load()
