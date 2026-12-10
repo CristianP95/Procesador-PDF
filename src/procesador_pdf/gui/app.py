@@ -4,13 +4,14 @@ from PySide6.QtWidgets import QApplication
 
 from procesador_pdf import branding
 
-from . import tempfiles
+from . import crashlog, tempfiles
 from .about import app_icon
 from .main_window import MainWindow
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
+    crashlog.setup()
     app = QApplication(argv)
     app.setApplicationName(branding.APP_NAME)
     app.setApplicationVersion(branding.VERSION)

@@ -467,15 +467,23 @@ class MainWindow(QMainWindow):
         tab = self.current()
         CompareDialog(tab.materialize(), tab.password, self).exec()
 
+    def _explain_read_only(self, tab: DocumentTab, title: str):
+        QMessageBox.information(self, title, f"«{tab.path.name}» tiene restricciones de modificación y se abrió "
+                                "sin la contraseña de permisos.\n\nUse Seguridad → Quitar protección con esa "
+                                "contraseña para poder modificarlo.")
+
     def redact(self):
         tab = self.current()
+        if tab.read_only:
+            self._explain_read_only(tab, "Censurar")
+            return
         if tab.show_censor_panel():
             self.statusBar().showMessage("Busque textos o dibuje zonas; revise la lista y la vista previa. "
                                          "Nada se borra hasta aplicar.", 10000)
 
     def _apply_censor(self, tab: DocumentTab):
         if tab is not self.current():
-            return
+            self.tabs.setCurrentWidget(tab)
         tab.scrub_metadata = tab.censor.meta.isChecked()
         if self.save():
             self.statusBar().showMessage("Censura aplicada. Ctrl+Z vuelve a la versión anterior.", 8000)
@@ -523,6 +531,9 @@ class MainWindow(QMainWindow):
 
     def start_area_redaction(self):
         tab = self.current()
+        if tab.read_only:
+            self._explain_read_only(tab, "Censurar")
+            return
         if tab.show_censor_panel(draw=True):
             self.statusBar().showMessage("Dibuje recuadros sobre la vista previa. Se aplican al pulsar "
                                          "«Aplicar censura».", 8000)
