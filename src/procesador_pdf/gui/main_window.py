@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pymupdf
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGridLayout, QInputDialog, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton,
     QStackedWidget, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
@@ -53,12 +53,15 @@ class MainWindow(QMainWindow):
         mark = logo(110)
         mark.setAlignment(Qt.AlignCenter)
         lay.addWidget(mark)
-        title = QLabel(f"<h2>{branding.APP_NAME}</h2>Abra un PDF o arrástrelo a esta ventana para empezar.")
+        title = QLabel(f"<h2>{branding.APP_NAME}</h2>Abra un PDF o arrástrelo a esta ventana para empezar.<br>"
+                       "También puede arrastrar documentos de Word o Excel para convertirlos a PDF.")
         title.setAlignment(Qt.AlignCenter)
         lay.addWidget(title)
         grid = QGridLayout()
         for i, (text, slot) in enumerate([("Abrir PDF…", self.open_dialog), ("Unir varios PDF…", self.merge),
                                           ("Crear PDF desde imágenes…", self.images_to_pdf),
+                                          ("Word a PDF…", lambda: self.office_to_pdf("word")),
+                                          ("Excel a PDF…", lambda: self.office_to_pdf("excel")),
                                           ("Verificar un documento…", self.verify)]):
             b = QPushButton(text)
             b.setMinimumSize(240, 44)
@@ -142,6 +145,11 @@ class MainWindow(QMainWindow):
 
         # --- Convertir
         m_conv = bar.addMenu("&Convertir")
+        self._act(m_conv, "PDF a Word…", self.pdf_to_word, tip="Crea un documento de Word editable (.docx)")
+        self._act(m_conv, "PDF a Excel…", self.pdf_to_excel, tip="Copia las tablas a un libro de Excel (.xlsx)")
+        m_conv.addSeparator()
+        self._act(m_conv, "Word a PDF…", lambda: self.office_to_pdf("word"), needs_doc=False)
+        self._act(m_conv, "Excel a PDF…", lambda: self.office_to_pdf("excel"), needs_doc=False)
         self._act(m_conv, "Imágenes a PDF…", self.images_to_pdf, needs_doc=False)
 
         # --- Editar
@@ -286,8 +294,14 @@ class MainWindow(QMainWindow):
 
     def dropEvent(self, e):
         for url in e.mimeData().urls():
-            if url.toLocalFile().lower().endswith(".pdf"):
-                self.open_file(url.toLocalFile())
+            path = url.toLocalFile()
+            ext = Path(path).suffix.lower()
+            if ext == ".pdf":
+                self.open_file(path)
+            elif ext in core.WORD_EXTENSIONS:
+                self.office_to_pdf("word", path)
+            elif ext in core.EXCEL_EXTENSIONS:
+                self.office_to_pdf("excel", path)
 
     # ------------------------------------------------------------ ayudas
     def _run(self, title: str, fn, *args, **kwargs):
@@ -557,6 +571,74 @@ class MainWindow(QMainWindow):
         out = self._ask_output("Guardar PDF", Path(imgs[0]).with_name("imagenes.pdf"))
         if out and self._run("Imágenes a PDF", core.images_to_pdf, imgs, out, page_size=page_size, margin=18 if page_size else 0):
             self.open_file(out)
+
+    def _offer_open(self, title: str, message: str, path: Path):
+        r = QMessageBox.question(self, title, f"{message}\n\n¿Abrir el archivo ahora?",
+                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if r == QMessageBox.Yes:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def _save_name(self, title: str, suggested: Path, filter_: str, ext: str) -> Path | None:
+        p, _ = QFileDialog.getSaveFileName(self, title, str(suggested), filter_)
+        if not p:
+            return None
+        return Path(p if p.lower().endswith(ext) else p + ext)
+
+    def pdf_to_word(self):
+        tab = self.current()
+        out = self._save_name("Guardar como documento de Word", tab.path.with_suffix(".docx"),
+                              "Documento de Word (*.docx)", ".docx")
+        if not out:
+            return
+        rep = self._run_bg("PDF a Word", "Convirtiendo a Word…", core.pdf_to_word, tab.materialize(), out,
+                           password=tab.password, progress=True)
+        if rep:
+            self._offer_open("PDF a Word", rep.message() + "\n\nEl documento es editable; revise el diseño, "
+                             "que puede variar respecto al PDF.", rep.path)
+
+    def pdf_to_excel(self):
+        tab = self.current()
+        modes = {"Tablas; las páginas sin tablas, como texto": "auto", "Solo las tablas": "tablas",
+                 "Todo el texto, separado en columnas": "texto"}
+        choice, ok = QInputDialog.getItem(self, "PDF a Excel", "Qué copiar:", list(modes), 0, False)
+        if not ok:
+            return
+        out = self._save_name("Guardar como libro de Excel", tab.path.with_suffix(".xlsx"),
+                              "Libro de Excel (*.xlsx)", ".xlsx")
+        if not out:
+            return
+        rep = self._run_bg("PDF a Excel", "Buscando tablas…", core.pdf_to_excel, tab.materialize(), out,
+                           password=tab.password, mode=modes[choice], progress=True)
+        if rep:
+            self._offer_open("PDF a Excel", rep.message(), rep.path)
+
+    def office_to_pdf(self, kind: str, path: str | None = None):
+        title = "Word a PDF" if kind == "word" else "Excel a PDF"
+        exts = core.WORD_EXTENSIONS if kind == "word" else core.EXCEL_EXTENSIONS
+        if path is None:
+            label = "Documentos de Word" if kind == "word" else "Libros de Excel"
+            path, _ = QFileDialog.getOpenFileName(self, title, "", f"{label} ({' '.join('*' + e for e in exts)})")
+            if not path:
+                return
+        engines = core.available_engines(kind)
+        engine = "auto"
+        if len(engines) > 1:
+            names = {"office": "Microsoft Office (más fiel)", "libreoffice": "LibreOffice",
+                     "interno": "Integrado (sin programas externos)"}
+            labels = [names[e] for e in engines]
+            choice, ok = QInputDialog.getItem(self, title, "Convertir con:", labels, 0, False)
+            if not ok:
+                return
+            engine = engines[labels.index(choice)]
+        out = self._ask_output("Guardar PDF", Path(path).with_suffix(".pdf"))
+        if not out:
+            return
+        fn = core.word_to_pdf if kind == "word" else core.excel_to_pdf
+        rep = self._run_bg(title, "Convirtiendo a PDF…", fn, path, out, engine=engine)
+        if rep:
+            if rep.notes:
+                QMessageBox.information(self, title, rep.message())
+            self.open_file(rep.path)
 
     def certify(self):
         tab = self.current()
