@@ -1,0 +1,7 @@
+# Dependencias opcionales de PyMuPDF que Procesador PDF no usa (analisis de diseno con IA para
+# pymupdf4llm). Se excluyen al generar requirements.lock con: uv pip compile ... --override
+pymupdf-layout; sys_platform == 'never'
+pymupdf4llm; sys_platform == 'never'
+onnxruntime; sys_platform == 'never'
+networkx; sys_platform == 'never'
+numpy; sys_platform == 'never'

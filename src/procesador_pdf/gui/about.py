@@ -27,10 +27,12 @@ def logo(height: int, name: str = "app.png") -> QLabel:
 def _components() -> list[tuple[str, str]]:
     out = [("Python", platform.python_version())]
     from importlib import metadata
-    for name, dist in (("PyMuPDF", "pymupdf"), ("PySide6 (Qt)", "PySide6"),
-                       ("pyHanko", "pyhanko"), ("cryptography", "cryptography")):
+    import PySide6
+    for name, dist in (("PyMuPDF", "pymupdf"), ("PySide6 (Qt)", None), ("pyHanko", "pyhanko"),
+                       ("cryptography", "cryptography"), ("python-docx", "python-docx"),
+                       ("openpyxl", "openpyxl"), ("mammoth", "mammoth")):
         try:
-            out.append((name, metadata.version(dist)))
+            out.append((name, metadata.version(dist) if dist else PySide6.__version__))
         except metadata.PackageNotFoundError:
             out.append((name, "no instalado"))
     try:

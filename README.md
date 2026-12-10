@@ -14,18 +14,24 @@ opcional: el sello de tiempo de la firma digital.
 |---|---|
 | Ordenar | Unir, dividir (por rangos o en partes iguales), extraer, reordenar arrastrando, girar, eliminar |
 | Optimizar | Comprimir con análisis de tamaño, reconocer texto en escaneos (español e inglés), reparar |
-| Convertir | Imágenes a PDF |
+| Convertir | PDF a Word, PDF a Excel, Word a PDF, Excel a PDF, imágenes a PDF |
 | Editar | Marca de agua (texto o imagen), diligenciar formularios, insertar firma manuscrita, deshacer y rehacer |
 | Seguridad | Censurar por texto o por zona, proteger con contraseña y permisos, quitar protección, comparar documentos, firma digital PAdES con sello de tiempo, huella de integridad SHA-256 |
 
-Pendiente: conversión PDF a Word y Word a PDF; interfaz de automatización completa (versión 2).
+Además, todas las funciones se pueden automatizar desde la línea de comandos, con flujos por
+lotes en JSON o desde Python (ver [Automatización](#automatización)).
+
+Las conversiones no necesitan programas externos. Para Word a PDF y Excel a PDF, si Microsoft
+Office o LibreOffice están instalados la aplicación ofrece usarlos, porque reproducen mejor el
+diseño original.
 
 ## Instalación
 
 ### Ejecutable para Windows
 
 Descargue el archivo `.zip` de la última versión en la sección *Releases* del repositorio,
-descomprímalo y abra `ProcesadorPDF.exe`. No necesita Python.
+descomprímalo y abra `ProcesadorPDF.exe`. No necesita Python. En la misma carpeta está
+`ProcesadorPDF-cli.exe`, la versión de línea de comandos.
 
 ### Desde el código fuente
 
@@ -35,7 +41,7 @@ Requiere Python 3.12 o 3.13 (las versiones verificadas de las dependencias).
 git clone https://github.com/CristianP95/Procesador-PDF.git
 cd Procesador-PDF
 python -m venv .venv
-.venv\Scripts\python -m pip install --require-hashes -r requirements.lock
+.venv\Scripts\python -m pip install --require-hashes --no-deps -r requirements.lock
 .venv\Scripts\python -m pip install --no-deps -e .
 .venv\Scripts\python -m procesador_pdf
 ```
@@ -43,7 +49,9 @@ python -m venv .venv
 En Windows también puede usar `ejecutar.bat`, que crea el entorno la primera vez.
 
 `requirements.lock` fija la versión exacta y el hash SHA-256 de cada dependencia, de modo que pip
-rechaza cualquier paquete distinto al revisado. `requirements-build.lock` agrega PyInstaller para
+rechaza cualquier paquete distinto al revisado. La lista es completa y se instala con `--no-deps`
+para dejar fuera los paquetes opcionales de PyMuPDF que la aplicación no usa (unos 150 MB,
+listados en `requirements-excluir.txt`). `requirements-build.lock` agrega PyInstaller para
 construir el ejecutable. Para actualizar las versiones, edite `requirements.in` y regenere el
 archivo con el comando indicado en su encabezado.
 
@@ -55,20 +63,31 @@ código fuente, `construir_exe.bat` los descarga en `tessdata/`, o puede instala
 
 La guía de la interfaz está en [docs/USO.md](docs/USO.md).
 
-La lógica está en el paquete `procesador_pdf.core`, que no depende de la interfaz y puede usarse
-desde scripts:
+## Automatización
+
+Línea de comandos (en el ejecutable, `ProcesadorPDF-cli.exe`; desde el código,
+`python -m procesador_pdf`):
+
+```bat
+ProcesadorPDF-cli.exe ayuda
+ProcesadorPDF-cli.exe comprimir informe.pdf -o informe_liviano.pdf --nivel alta
+ProcesadorPDF-cli.exe a-excel extracto.pdf -o extracto.xlsx
+ProcesadorPDF-cli.exe lote ejemplos\flujo.json
+```
+
+Desde Python, con el paquete `procesador_pdf.core`, que no depende de la interfaz:
 
 ```python
 from procesador_pdf import core
 
 core.merge(["a.pdf", "b.pdf"], "unido.pdf")
 core.redact("unido.pdf", "censurado.pdf", [r"\d{10}"], regex=True)
-core.watermark("censurado.pdf", "marcado.pdf", "CONFIDENCIAL", opacity=0.2)
-core.fill_from_csv("formulario.pdf", "estudiantes.csv", "constancias/", name_column="archivo")
+core.pdf_to_word("censurado.pdf", "censurado.docx")
+core.excel_to_pdf("presupuesto.xlsx", "presupuesto.pdf")
 ```
 
-Referencia de funciones: [docs/AUTOMATIZACION.md](docs/AUTOMATIZACION.md). Ejemplo completo:
-[ejemplos/automatizar.py](ejemplos/automatizar.py).
+Referencia completa de comandos, flujos por lotes y funciones:
+[docs/AUTOMATIZACION.md](docs/AUTOMATIZACION.md). Ejemplos: [ejemplos/](ejemplos/).
 
 ## Desarrollo
 
@@ -80,12 +99,14 @@ Referencia de funciones: [docs/AUTOMATIZACION.md](docs/AUTOMATIZACION.md). Ejemp
 Las pruebas de interfaz se ejecutan sin pantalla (`QT_QPA_PLATFORM=offscreen`). La prueba del
 sello de tiempo usa internet y solo se ejecuta con `PROCESADOR_PDF_TEST_TSA=1`.
 
-Crear el ejecutable: `construir_exe.bat` (genera `dist\ProcesadorPDF\`).
+Crear el ejecutable: `construir_exe.bat` (genera `dist\ProcesadorPDF\` y el .zip para distribuir).
 
 ```
 src/procesador_pdf/
   core/          lógica sin interfaz (compartida por la aplicación y los scripts)
   gui/           interfaz PySide6
+  cli.py         línea de comandos
+  automatizacion.py  flujos por lotes
   branding.py    nombre, versión, autor y logo
 tests/           pruebas (pytest)
 docs/            documentación

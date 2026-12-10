@@ -136,7 +136,8 @@ def test_scripts_windows():
 
 def test_dependencias_fijadas_con_hash():
     lock = (RAIZ / "requirements.lock").read_text(encoding="utf-8")
-    for paquete in ("pymupdf", "pyhanko", "pyhanko-certvalidator", "cryptography", "pyside6", "regex"):
+    for paquete in ("pymupdf", "pyhanko", "pyhanko-certvalidator", "cryptography", "pyside6-essentials", "regex",
+                    "python-docx", "openpyxl", "mammoth"):
         bloque = re.search(rf"^{paquete}==[\w.]+ \\\n(\s+--hash=sha256:[0-9a-f]{{64}}.*\n)+", lock, re.M)
         assert bloque, paquete
     build = (RAIZ / "requirements-build.lock").read_text(encoding="utf-8")

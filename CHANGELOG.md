@@ -4,6 +4,41 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/). Mientras la versión sea 0.x la interfaz
 de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 
+## [0.7.0] - 2026-12-10
+
+### Agregado
+- Convertir PDF a Word (.docx) y PDF a Excel (.xlsx) sin programas externos: textos con sus
+  estilos, tablas e imágenes; en Excel, una hoja por tabla y cifras convertidas a números.
+- Convertir Word y Excel a PDF. Usa Microsoft Office o LibreOffice si están instalados (resultado
+  más fiel) y, si no, un motor integrado que no necesita otros programas. Los documentos de Word
+  o Excel se pueden arrastrar a la ventana.
+- Línea de comandos con todas las funciones de la aplicación (`ProcesadorPDF-cli.exe` en el
+  ejecutable, `python -m procesador_pdf <comando>` desde el código), con salida JSON opcional.
+- Flujos por lotes: una lista de pasos en un archivo JSON que se aplica a muchos archivos
+  (`procesador-pdf lote flujo.json`) o desde Python con `procesador_pdf.automatizacion.Flujo`.
+- Registro de errores inesperados en `%LOCALAPPDATA%\ProcesadorPDF\errores.log`, con aviso en
+  pantalla.
+
+### Cambiado
+- Proyecto más liviano: se instalan solo los módulos esenciales de Qt (PySide6-Essentials) y no
+  se instalan los paquetes opcionales de PyMuPDF (análisis de diseño con onnxruntime y numpy).
+  El ejecutable deja fuera bibliotecas de Qt sin uso (OpenGL por software, QML, red, traducciones
+  de otros idiomas) y el modelo de diseño de PyMuPDF. Medido en Linux: entorno de construcción
+  de 994 MB a 450 MB, carpeta del ejecutable de 320 MB a 241 MB y archivo .zip de 205 MB a 150 MB,
+  ya con las funciones nuevas.
+- `ejecutar.bat` y `construir_exe.bat` crean de nuevo el entorno cuando cambian las
+  dependencias, para no conservar paquetes que ya no se usan. `construir_exe.bat` genera también
+  el .zip para distribuir e informa su tamaño.
+
+### Corregido
+- Algunas funciones dejaban de responder después de procesar documentos en varias pestañas, por
+  ejemplo el panel de censura: la lista de zonas de una pestaña que no estaba al frente no se
+  actualizaba, un error al releer un documento dejaba la pestaña con el documento cerrado y una
+  pestaña cerrada antes de terminar de mostrarse provocaba un error. En el ejecutable estos
+  errores se perdían sin aviso.
+- No se puede iniciar una operación en segundo plano mientras otra sigue en curso.
+- Censurar un documento con restricciones explica por qué no se abre el panel.
+
 ## [0.6.1] - 2026-11-30
 
 ### Seguridad
