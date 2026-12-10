@@ -32,6 +32,19 @@ La barra superior tiene Abrir, Guardar, Deshacer, Rehacer y un botón por grupo 
 
 ## Convertir
 
+- **PDF a Word**: crea un documento `.docx` editable con los textos, tamaños y estilos de letra,
+  tablas e imágenes. El diseño puede variar respecto al PDF; los dibujos vectoriales no se copian.
+  Las páginas escaneadas solo tienen imágenes: use antes Optimizar → Reconocer texto.
+- **PDF a Excel**: copia las tablas a un libro `.xlsx`, una hoja por tabla. Las cifras escritas
+  como `1.234,56` se convierten en números; los códigos con ceros a la izquierda (cédulas,
+  cuentas) se conservan como texto. Las páginas sin tablas pueden copiarse como texto separado
+  en columnas.
+- **Word a PDF** y **Excel a PDF**: si Microsoft Office o LibreOffice están instalados, la
+  aplicación ofrece usarlos (resultado más fiel). Sin ellos funciona igual con el motor
+  integrado, que conserva texto, estilos, listas, tablas e imágenes, pero no encabezados, pies de
+  página ni diseños complejos. El motor integrado lee `.docx`, `.xlsx`, `.xlsm` y `.csv`; los
+  formatos antiguos `.doc` y `.xls` necesitan Office o LibreOffice.
+- También puede arrastrar documentos de Word o Excel a la ventana para convertirlos a PDF.
 - **Imágenes a PDF**: una imagen por página, con tamaño igual a la imagen, A4 o carta.
 
 ## Editar
@@ -65,3 +78,9 @@ La barra superior tiene Abrir, Guardar, Deshacer, Rehacer y un botón por grupo 
 ## Ayuda
 
 - **Acerca de**: versión, autor, licencia, componentes y el historial de versiones.
+
+## Si algo falla
+
+Los errores inesperados se muestran en una ventana y se guardan en
+`%LOCALAPPDATA%\ProcesadorPDF\errores.log`. Si un problema se repite, envíe ese archivo junto con
+los pasos para reproducirlo.

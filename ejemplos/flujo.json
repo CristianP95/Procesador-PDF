@@ -1,0 +1,10 @@
+{
+  "entrada": "*.pdf",
+  "salida": "procesados",
+  "sufijo": "_publico",
+  "pasos": [
+    {"accion": "censurar", "terms": ["\\b\\d{6,10}\\b"], "regex": true},
+    {"accion": "marca-agua", "text": "COPIA", "opacity": 0.2, "position": "abajo", "rotation": 0},
+    {"accion": "comprimir", "level": "media"}
+  ]
+}

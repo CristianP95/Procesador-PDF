@@ -7,6 +7,8 @@ from .errors import PdfTallerError, PageRangeError, PasswordError, ProcesadorPdf
 from .organize import delete_pages, extract_pages, merge, page_count, reorder, rotate_pages, split
 from .pages import parse_page_ranges, parse_range_groups
 from .convert import IMAGE_EXTENSIONS, images_to_pdf
+from .office import (EXCEL_EXTENSIONS, WORD_EXTENSIONS, ConversionReport, available_engines, excel_to_pdf,
+                     find_libreoffice, office_to_pdf, pdf_to_excel, pdf_to_word, word_to_pdf)
 from .edit import insert_images, insert_signature
 from .watermark import POSITIONS as WATERMARK_POSITIONS, apply_watermark, watermark
 from .forms import FormField, fill_doc, fill_form, fill_from_csv, list_fields
@@ -30,7 +32,9 @@ __all__ = [
     "parse_page_ranges", "parse_range_groups",
     "protect", "unlock", "is_encrypted", "generate_password", "permissions",
     "compare", "CompareResult", "PageDiff", "find_text", "find_text_labeled", "redact",
-    "images_to_pdf", "IMAGE_EXTENSIONS", "insert_images", "insert_signature",
+    "images_to_pdf", "IMAGE_EXTENSIONS",
+    "pdf_to_word", "pdf_to_excel", "word_to_pdf", "excel_to_pdf", "office_to_pdf", "available_engines",
+    "find_libreoffice", "ConversionReport", "WORD_EXTENSIONS", "EXCEL_EXTENSIONS", "insert_images", "insert_signature",
     "compress", "estimate_compression", "analyze", "repair", "ocr", "find_tessdata", "ocr_languages",
     "COMPRESS_LEVELS", "SizeReport", "SizeAnalysis", "RepairReport", "OcrReport",
     "create_certificate", "check_password_strength", "sign", "verify_signatures", "SignatureStatus",

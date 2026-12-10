@@ -1,8 +1,117 @@
-# Automatización con `procesador_pdf.core`
+# Automatización
 
-El paquete `procesador_pdf.core` contiene toda la lógica de la aplicación y no depende de la interfaz
-gráfica. Es la base de la versión 2 (automatización): un programa en Python puede ejecutar las
-mismas operaciones que la interfaz.
+Procesador PDF ofrece tres formas de automatizar el trabajo, todas sobre el mismo núcleo que usa la
+interfaz gráfica:
+
+1. **Línea de comandos**: cada función de la aplicación es un comando (`procesador-pdf comprimir ...`).
+2. **Flujos por lotes**: una lista de pasos en un archivo JSON que se aplica a muchos archivos.
+3. **Python**: el paquete `procesador_pdf.core` (funciones) y `procesador_pdf.automatizacion` (flujos).
+
+## Línea de comandos
+
+En el ejecutable de Windows se usa `ProcesadorPDF-cli.exe`, en la misma carpeta que
+`ProcesadorPDF.exe`. Desde el código fuente: `python -m procesador_pdf <comando>`; si se instaló
+con pip, `procesador-pdf <comando>`.
+
+```bat
+ProcesadorPDF-cli.exe ayuda
+ProcesadorPDF-cli.exe comprimir informe.pdf -o informe_liviano.pdf --nivel alta
+ProcesadorPDF-cli.exe unir enero.pdf febrero.pdf -o trimestre.pdf
+ProcesadorPDF-cli.exe censurar acta.pdf -o acta_publica.pdf --texto "\d{10}" --regex
+ProcesadorPDF-cli.exe a-word contrato.pdf -o contrato.docx
+ProcesadorPDF-cli.exe a-excel extracto.pdf -o extracto.xlsx --modo tablas
+ProcesadorPDF-cli.exe a-pdf presupuesto.xlsx -o presupuesto.pdf --motor auto
+ProcesadorPDF-cli.exe proteger nomina.pdf -o nomina_protegida.pdf --contrasena-apertura 1234 --no-copiar
+ProcesadorPDF-cli.exe firmar carta.pdf -o carta_firmada.pdf --certificado mi.p12 --sello-tiempo
+ProcesadorPDF-cli.exe info carta_firmada.pdf --json
+```
+
+| Grupo | Comandos |
+|---|---|
+| Información | `info`, `ayuda`, `motores` |
+| Ordenar | `unir`, `dividir`, `extraer`, `ordenar`, `girar`, `eliminar` |
+| Optimizar | `comprimir`, `estimar`, `analizar`, `reparar`, `reconocer-texto` (o `ocr`) |
+| Convertir | `a-word`, `a-excel`, `a-pdf` (Word o Excel a PDF), `imagenes-a-pdf` |
+| Editar | `marca-agua`, `campos`, `llenar`, `llenar-csv`, `insertar-imagen` |
+| Seguridad | `buscar`, `censurar`, `proteger`, `desbloquear`, `permisos`, `comparar` |
+| Firma e integridad | `firmar`, `verificar-firmas`, `crear-certificado`, `certificar`, `verificar-huella` |
+| Automatización | `lote` |
+
+`procesador-pdf <comando> --help` muestra las opciones de cada comando.
+
+- Páginas en base 1: `"1-3,5"`. Zonas en puntos PDF: `x0,y0,x1,y1`; para censurar,
+  `PÁGINA:x0,y0,x1,y1`.
+- Contraseñas: `--contrasena` para el PDF de entrada, o la variable de entorno
+  `PROCESADOR_PDF_CONTRASENA`, para que no quede en el historial de comandos. La contraseña del
+  certificado de firma: `--clave-certificado`, la variable `PROCESADOR_PDF_CLAVE_CERTIFICADO` o se
+  pregunta en la consola.
+- `--json` escribe el resultado como JSON (`{"ok": true, "resultado": ...}`), para leerlo desde
+  otros programas.
+- Código de salida: 0 correcto, 1 error al procesar, 2 uso incorrecto.
+
+## Flujos por lotes
+
+Un flujo aplica varios pasos, en orden, a cada PDF de entrada. Se describe en un archivo JSON:
+
+```json
+{
+  "entrada": "recibidos/*.pdf",
+  "salida": "listos",
+  "sufijo": "_publico",
+  "pasos": [
+    {"accion": "censurar", "terms": ["\\d{10}"], "regex": true},
+    {"accion": "marca-agua", "text": "COPIA", "opacity": 0.2},
+    {"accion": "comprimir", "level": "media"},
+    {"accion": "proteger", "user_password": "", "allow_copy": false}
+  ]
+}
+```
+
+```bat
+ProcesadorPDF-cli.exe lote flujo.json
+ProcesadorPDF-cli.exe lote flujo.json --entrada otra_carpeta --salida resultados --sobrescribir
+```
+
+- `entrada`: archivos, carpetas (todos sus PDF) o patrones (`*.pdf`, `**/*.pdf`). Las rutas
+  relativas se interpretan desde la carpeta del archivo JSON.
+- `salida`: carpeta de resultados (cada archivo conserva su nombre más `sufijo`).
+- `unir: true`: une todas las entradas en un documento antes de aplicar los pasos.
+- Un error en un archivo no detiene los demás; al final se informa el estado de cada uno y el
+  código de salida es 1 si alguno falló.
+
+Acciones disponibles (los parámetros son los de la función de `core` indicada):
+
+| Acción | Parámetros |
+|---|---|
+| `comprimir` | `compress`: `level`, `gray`, `dpi`, `quality`, `strip` |
+| `reparar` | — |
+| `reconocer-texto` | `ocr`: `language`, `dpi`, `only_without_text`, `keep_original` |
+| `girar` | `degrees`, `pages` (`"1-3"`; por defecto todas) |
+| `eliminar` / `extraer` | `pages` |
+| `ordenar` | `order` (`"3,1,2"`) |
+| `marca-agua` | `watermark`: `text` o `image`, `opacity`, `rotation`, `position`, `behind`... |
+| `formulario` | `fill_form`: `values`, `flatten` |
+| `insertar-imagenes` | `placements`: `[{"page": 1, "rect": [x0, y0, x1, y1], "image": "firma.png"}]` |
+| `censurar` | `terms`, `regex`, `areas` (`{"1": [[x0, y0, x1, y1]]}`), `remove_metadata` |
+| `proteger` | `protect`: `user_password`, `owner_password`, `allow_print`, `allow_copy`... |
+| `desbloquear` | `password` |
+| `firmar` | `sign`: `p12`, `p12_password`, `reason`, `location`, `timestamp_url`... |
+| `certificar` | `certify`: `author`, `note` |
+| `a-word` / `a-excel` | `pdf_to_word` / `pdf_to_excel`; producen otro formato y van al final |
+
+Desde Python:
+
+```python
+from procesador_pdf.automatizacion import Flujo
+
+flujo = (Flujo()
+         .agregar("censurar", terms=[r"\d{10}"], regex=True)
+         .agregar("proteger", user_password="clave"))
+for r in flujo.ejecutar("recibidos/", "listos/", sufijo="_publico"):
+    print(r.entrada.name, "OK" if r.ok else r.error)
+```
+
+## Funciones de `procesador_pdf.core`
 
 ```python
 from procesador_pdf import core
@@ -47,6 +156,12 @@ from procesador_pdf import core
 
 | Función | Descripción |
 |---|---|
+| `pdf_to_word(input, output, *, pages=None, progress=None)` | PDF a Word (.docx) editable: texto con estilos, tablas e imágenes. Devuelve un informe (`.path`, `.tables`, `.images`, `.message()`). |
+| `pdf_to_excel(input, output, *, pages=None, mode="auto", one_sheet=False, numbers=True)` | Tablas a Excel (.xlsx). `mode`: `"tablas"`, `"texto"` (todo el texto en columnas) o `"auto"`. |
+| `word_to_pdf(input, output, *, engine="auto")` | Word a PDF. `engine`: `"office"` (Microsoft Word), `"libreoffice"`, `"interno"` (sin programas externos) o `"auto"` (el primero disponible). |
+| `excel_to_pdf(input, output, *, engine="auto", sheets=None)` | Excel (.xlsx, .xlsm, .csv) a PDF; `sheets` elige hojas con el motor integrado. |
+| `office_to_pdf(input, output, *, engine="auto")` | Word o Excel a PDF según la extensión. |
+| `available_engines(kind)` | Motores disponibles en el equipo para `"word"` o `"excel"`. |
 | `images_to_pdf(images, output, *, page_size=None, margin=0)` | Una imagen por página; `page_size` `"A4"`, `"letter"` o igual a la imagen. |
 
 ## Editar

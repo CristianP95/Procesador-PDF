@@ -162,9 +162,18 @@ class DocumentTab(QWidget):
             self._modified = value
             self.modified_changed.emit(value)
         self._update_info()
-        if self.censor.isVisible():
+        if self.censor_open:
             self.censor.refresh()
         self.history_changed.emit()
+
+    @property
+    def censor_open(self) -> bool:
+        """El panel de censura está abierto en esta pestaña.
+
+        No se usa ``isVisible()``: en una pestaña que no está al frente devuelve ``False`` aunque
+        el panel esté abierto, y la lista de zonas quedaba sin actualizar.
+        """
+        return not self.censor.isHidden()
 
     def title(self) -> str:
         return ("● " if self._modified else "") + self.path.name
@@ -198,16 +207,19 @@ class DocumentTab(QWidget):
     # ------------------------------------------------------------ carga
     def reload(self, *, from_disk: bool = True):
         """Vuelve a leer el documento. ``from_disk``: desde ``path`` (descarta la versión de deshacer)."""
-        if from_disk:
-            self._source = self.path
+        source = self.path if from_disk else self._source
+        # Se abre el documento nuevo antes de cerrar el anterior: si la lectura falla, la pestaña
+        # conserva el documento que tenía en lugar de quedar con uno cerrado.
+        doc = pymupdf.open(stream=source.read_bytes(), filetype="pdf")
+        self._source = source
         if self._doc is not None:
             self._doc.close()
+        self._doc = doc
         self.pages.blockSignals(True)
         self.pages.clear()
         self._thumbs.clear()
         self.marks.clear()
         self.selected_marks.clear()
-        self._doc = pymupdf.open(stream=self._source.read_bytes(), filetype="pdf")
         auth = 0
         if self._doc.needs_pass:
             auth = self._doc.authenticate(self.password or "")
@@ -254,7 +266,7 @@ class DocumentTab(QWidget):
     def _layout_split(self):
         """Reparte el ancho: miniaturas (2 columnas si cabe), vista previa y panel de censura."""
         total = max(self.split.width(), 600)
-        panel = 320 if self.censor.isVisible() else 0
+        panel = 320 if self.censor_open else 0
         pages_w = min(max(int(total * 0.3), THUMB * 2 + 80), total // 2)
         self.split.setSizes([pages_w, max(200, total - pages_w - panel), panel])
 
@@ -372,7 +384,7 @@ class DocumentTab(QWidget):
 
     def fit_width(self):
         it = self.pages.currentItem()
-        if it is None:
+        if it is None or self._doc is None:      # pestaña ya cerrada (p. ej. un temporizador pendiente)
             return
         page = self._doc[it.data(ROLE_PAGE)]
         rot = (page.rotation + it.data(ROLE_ROT)) % 180
@@ -430,7 +442,7 @@ class DocumentTab(QWidget):
     def show_censor_panel(self, draw: bool = False):
         if not self.can_edit():
             return False
-        if not self.censor.isVisible():
+        if not self.censor_open:
             self.censor.show()
             self._layout_split()
         self.censor.refresh()
@@ -495,7 +507,7 @@ class DocumentTab(QWidget):
                 b.setChecked(False)
                 b.blockSignals(False)
         self.censor.sync_draw(mode == "redact")
-        if mode == "redact" and not self.censor.isVisible():
+        if mode == "redact" and not self.censor_open:
             self.show_censor_panel()
         self.view.set_mode(mode)
 
@@ -778,7 +790,7 @@ class DocumentTab(QWidget):
         self._file_undo.append(before)
         del self._file_undo[:-20]
         self._file_redo.clear()
-        if self.censor.isVisible():
+        if self.censor_open:
             self.censor.refresh()
         self.history_changed.emit()
         return self.path

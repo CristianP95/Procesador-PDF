@@ -28,7 +28,15 @@ if errorlevel 1 (
     goto :fallo
 )
 
-REM 2) Crear el entorno virtual si no existe
+REM 2) Crear el entorno virtual si no existe. Si cambiaron las dependencias se crea de nuevo,
+REM    para no conservar paquetes que ya no se usan (ocupan espacio).
+if exist ".venv\Scripts\python.exe" (
+    fc /b requirements.lock ".venv\.instalado" >nul 2>&1
+    if errorlevel 1 (
+        echo Actualizando el entorno: se borra el anterior...
+        rmdir /s /q .venv
+    )
+)
 if not exist ".venv\Scripts\python.exe" (
     echo Creando entorno virtual...
     %PY% -m venv .venv
@@ -48,7 +56,7 @@ if errorlevel 1 (
         echo Con esta version de Python se instalan sin verificacion de hash.
         ".venv\Scripts\python.exe" -m pip install -e ".[gui]"
     ) else (
-        ".venv\Scripts\python.exe" -m pip install --require-hashes --only-binary=:all: -r requirements.lock
+        ".venv\Scripts\python.exe" -m pip install --require-hashes --no-deps --only-binary=:all: -r requirements.lock
     )
     if errorlevel 1 (
         echo [ERROR] Fallo la instalacion de dependencias. Revise su conexion a Internet.
