@@ -233,6 +233,12 @@ def c_insertar(a):
     return out, f"Imagen insertada: {out}"
 
 
+def c_corregir(a):
+    pages = core.parse_page_ranges(a.paginas, core.page_count(a.entrada, _password(a))) if a.paginas else None
+    rep = core.replace_text(a.entrada, a.salida, a.cambio, pages=pages, password=_password(a))
+    return {"salida": rep.path, "cambios": len(rep.applied), "avisos": rep.warnings}, f"{rep.message()}\n{rep.path}"
+
+
 def c_buscar(a):
     hits = core.find_text(a.entrada, a.terminos, regex=a.regex, password=_password(a))
     total = sum(len(v) for v in hits.values())
@@ -353,7 +359,7 @@ GRUPOS = [
     ("Ordenar", ["unir", "dividir", "extraer", "ordenar", "girar", "eliminar"]),
     ("Optimizar", ["comprimir", "estimar", "analizar", "reparar", "reconocer-texto"]),
     ("Convertir", ["a-word", "a-excel", "a-pdf", "imagenes-a-pdf"]),
-    ("Editar", ["marca-agua", "campos", "llenar", "llenar-csv", "insertar-imagen"]),
+    ("Editar", ["corregir-texto", "marca-agua", "campos", "llenar", "llenar-csv", "insertar-imagen"]),
     ("Seguridad", ["buscar", "censurar", "proteger", "desbloquear", "permisos", "comparar"]),
     ("Firma e integridad", ["firmar", "verificar-firmas", "crear-certificado", "certificar", "verificar-huella"]),
     ("Automatización", ["lote"]),
@@ -458,6 +464,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--imagen", required=True)
     p.add_argument("--pagina", type=int, default=1)
     p.add_argument("--zona", type=_rect, required=True, help="x0,y0,x1,y1 en puntos")
+
+    p = cmd("corregir-texto", c_corregir, "cambia textos del PDF (no aplica a páginas escaneadas)")
+    p.add_argument("--cambio", type=_keyval, action="append", required=True,
+                   help='"texto actual=texto nuevo" (se puede repetir; distingue mayúsculas)')
+    p.add_argument("--paginas", help="p. ej. 1-3,5 (por defecto, todas)")
 
     p = cmd("buscar", c_buscar, "busca textos y muestra dónde aparecen", out=False)
     p.add_argument("terminos", nargs="+")

@@ -4,6 +4,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/). Mientras la versión sea 0.x la interfaz
 de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 
+## [Sin publicar]
+
+### Agregado
+- Corregir texto directamente en el PDF (Editar, Corregir texto, o Ctrl+E): clic sobre un número,
+  fecha o palabra y escribir el valor nuevo. Conserva la letra, el tamaño, el color y la alineación
+  de las cifras en columna. No aplica a páginas escaneadas. También desde la línea de comandos
+  (`corregir-texto`), en flujos por lotes y desde Python (`core.replace_text`, `core.edit_text`).
+
 ## [0.7.0] - 2026-12-10
 
 ### Agregado

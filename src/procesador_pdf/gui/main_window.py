@@ -157,6 +157,8 @@ class MainWindow(QMainWindow):
         m_ed.addAction(self.a_undo)
         m_ed.addAction(self.a_redo)
         m_ed.addSeparator()
+        self._act(m_ed, "Corregir texto", self.start_text_edit, "Ctrl+E",
+                  tip="Cambie un número, una fecha o una palabra directamente sobre la página")
         self._act(m_ed, "Marca de agua…", self.add_watermark, tip="Texto o logo sobre las páginas")
         self._act(m_ed, "Diligenciar formulario…", self.fill_form, tip="Rellena los campos del PDF")
         self._act(m_ed, "Insertar firma (imagen)", self.start_signature,
@@ -267,6 +269,9 @@ class MainWindow(QMainWindow):
         tab = self.tabs.widget(index)
         if tab is None:
             return
+        if not tab.commit_editor():
+            self.tabs.setCurrentWidget(tab)
+            return
         if tab.modified:
             r = QMessageBox.question(self, "Cerrar", f"«{tab.path.name}» tiene cambios sin guardar. ¿Guardarlos?",
                                      QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
@@ -334,6 +339,8 @@ class MainWindow(QMainWindow):
         tab = self.current()
         if tab is None:
             return False
+        if not tab.commit_editor():
+            return False
         if tab.read_only:
             QMessageBox.warning(self, "Guardar", "El documento tiene restricciones de modificación.\n"
                                 "Use Seguridad → Desbloquear con la contraseña de permisos.")
@@ -366,6 +373,8 @@ class MainWindow(QMainWindow):
 
     def save_as(self):
         tab = self.current()
+        if tab and not tab.commit_editor():
+            return
         out = tab and self._ask_output("Guardar como", tab.path)
         if out and self._run("Guardar como", tab.save, out):
             self._retitle(tab)
@@ -551,6 +560,13 @@ class MainWindow(QMainWindow):
         if tab.show_censor_panel(draw=True):
             self.statusBar().showMessage("Dibuje recuadros sobre la vista previa. Se aplican al pulsar "
                                          "«Aplicar censura».", 8000)
+
+    def start_text_edit(self):
+        tab = self.current()
+        if tab.read_only:
+            self._explain_read_only(tab, "Corregir texto")
+            return
+        tab.btn_text.setChecked(True)
 
     def start_signature(self):
         tab = self.current()
