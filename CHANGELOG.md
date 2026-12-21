@@ -4,6 +4,27 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/). Mientras la versión sea 0.x la interfaz
 de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 
+## [Sin publicar]
+
+### Cambiado
+- PDF a Word produce documentos más parecidos al original y más fáciles de editar:
+  - encabezados, pies y número de página quedan en su lugar de Word, no mezclados con el texto;
+  - los títulos, viñetas y listas numeradas usan los estilos de Word;
+  - el texto en dos o tres columnas se conserva en columnas y en orden de lectura;
+  - las tablas conservan color de fondo, alineación, ancho de columnas y celdas combinadas; una
+    tabla que sigue en otra página queda como una sola, con los títulos repetidos;
+  - cada página conserva su tamaño y orientación;
+  - se conservan párrafos justificados, subrayados y enlaces, y los gráficos se copian como imagen.
+
+### Corregido
+- PDF a Word agregaba hojas casi en blanco cuando el texto ocupaba un poco más que la página.
+- Las páginas escaneadas con texto reconocido salían repetidas: la imagen y además el texto.
+- Las tablas con líneas solo entre columnas quedaban con todas las filas en una sola celda.
+- Las páginas giradas repetían el contenido de las tablas en desorden.
+- Las imágenes con transparencia podían quedar con fondo negro.
+- Un carácter no válido en el PDF impedía crear el documento de Word.
+- Word a PDF con el motor integrado cambiaba el tamaño de las imágenes.
+
 ## [0.7.0] - 2026-12-10
 
 ### Agregado
