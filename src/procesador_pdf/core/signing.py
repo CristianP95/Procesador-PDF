@@ -25,6 +25,7 @@ from pathlib import Path
 
 from ._io import PathLike
 from .errors import PasswordError, ProcesadorPdfError
+from .placement import STAMP_SIZE, STAMP_SIZE_WITH_IMAGE, PageSpace
 
 DEFAULT_TSA = "https://timestamp.digicert.com"
 
@@ -215,6 +216,62 @@ def _load_signer(p12: PathLike, password: str):
     return signer
 
 
+def signer_name(p12: PathLike, password: str) -> str:
+    """Nombre del titular del certificado. Falla si la contraseña es incorrecta o el certificado venció."""
+    return _load_signer(p12, password).subject_name
+
+
+def _stamp_style(text: str, rotation: int):
+    """Estilo del sello; en una página girada lo gira al revés para que se lea derecho."""
+    from pyhanko.pdf_utils import generic
+    from pyhanko.pdf_utils.layout import BoxConstraints
+    from pyhanko.stamp import TextStamp, TextStampStyle
+
+    if not rotation:
+        return TextStampStyle(stamp_text=text)
+    matrix = {90: (0, 1, -1, 0, 0, 0), 180: (-1, 0, 0, -1, 0, 0), 270: (0, -1, 1, 0, 0, 0)}[rotation]
+
+    class RotatedStamp(TextStamp):
+        def as_form_xobject(self):
+            form = super().as_form_xobject()
+            form[generic.pdf_name("/Matrix")] = generic.ArrayObject(generic.NumberObject(v) for v in matrix)
+            return form
+
+    class RotatedStyle(TextStampStyle):
+        def create_stamp(self, writer, box, text_params):
+            if rotation != 180:
+                box = BoxConstraints(width=box.height, height=box.width)
+            return RotatedStamp(writer=writer, style=self, box=box, text_params=text_params)
+
+    return RotatedStyle(stamp_text=text)
+
+
+def _add_signature_page(doc, name: str, reason: str, location: str, size: tuple[float, float]) -> tuple:
+    """Agrega al final una hoja para la firma, del tamaño de la última. Devuelve el recuadro del sello."""
+    import pymupdf
+    count = doc.page_count
+    last = doc[-1].rect
+    # En páginas muy pequeñas (tiquetes, tarjetas) el sello no cabría: se usa tamaño carta.
+    w, h = (last.width, last.height) if min(last.width, last.height) >= 360 else (612, 792)
+    page = doc.new_page(width=w, height=h)
+    x = 60
+    page.insert_text((x, 80), "Hoja de firma", fontname="hebo", fontsize=18)
+    lines = [f"Documento: {name}",
+             "La firma de esta hoja cubre todo el documento: "
+             f"{'la página anterior' if count == 1 else f'las {count} páginas anteriores'}."]
+    lines += [f"{label}: {value}" for label, value in (("Motivo", reason), ("Lugar", location)) if value]
+    y = 100
+    for line in lines:
+        # insert_textbox no escribe nada si el texto no cabe: se le da más alto hasta que quepa.
+        for height in (18, 32, 46, 74, 116):
+            left = page.insert_textbox((x, y, w - x, y + height), line, fontname="helv", fontsize=10)
+            if left >= 0:
+                y += height
+                break
+    y += 14
+    return x, y, x + size[0], y + size[1]
+
+
 def sign(
     input: PathLike,
     output: PathLike,
@@ -230,11 +287,16 @@ def sign(
     signature_image: PathLike | None = None,
     timestamp_url: str | None = None,
     timestamper=None,
+    new_page: bool = False,
+    document_name: str | None = None,
 ) -> Path:
     """Firma digitalmente el PDF con el certificado ``p12`` (PAdES, SHA-256).
 
     - ``page``/``rect`` (base 0, coordenadas PyMuPDF): recuadro visible con el nombre y la fecha.
-      Sin ellos la firma es invisible (se ve en el panel de firmas del lector).
+      Con ``page`` y sin ``rect`` se busca un espacio libre en esa página para no tapar contenido.
+      Sin ninguno la firma es invisible (se ve en el panel de firmas del lector).
+    - ``new_page=True``: agrega una hoja al final con los datos de la firma y pone allí el sello.
+      ``document_name`` es el nombre que aparece en esa hoja (por defecto, el del archivo).
     - ``signature_image``: imagen de la firma manuscrita, se dibuja en la parte superior del recuadro.
     - ``lock=True`` certifica el documento sin permitir cambios posteriores (DocMDP).
     - ``timestamp_url``: servidor de sellado de tiempo RFC 3161 (p. ej. :data:`DEFAULT_TSA`).
@@ -246,8 +308,9 @@ def sign(
     import pymupdf
     from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
     from pyhanko.sign import fields, signers
-    from pyhanko.stamp import TextStampStyle
 
+    if new_page and (page is not None or rect is not None):
+        raise ProcesadorPdfError("Elija una sola opción: firmar en una página o en una hoja adicional")
     src = Path(input)
     data = src.read_bytes()
     with pymupdf.open(stream=data, filetype="pdf") as d:
@@ -256,16 +319,40 @@ def sign(
                                  "La firma digital debe ser el último paso.")
         if page is not None and not 0 <= page < d.page_count:
             raise ProcesadorPdfError(f"La página {page + 1} no existe")
-        height = d[page].rect.height if page is not None else 0
-        if signature_image and page is not None and rect is not None:
-            if d.get_sigflags() > 0:
-                raise ProcesadorPdfError("El documento ya tiene firmas: no se puede agregar la imagen sin "
-                                     "invalidarlas. Firme sin imagen manuscrita.")
-            x0, y0, x1, y1 = rect
-            mid = y0 + (y1 - y0) * 0.5
-            d[page].insert_image(pymupdf.Rect(x0, y0, x1, mid), filename=str(signature_image),
-                                 keep_proportion=True)
-            rect = (x0, mid, x1, y1)
+        size = STAMP_SIZE_WITH_IMAGE if signature_image else STAMP_SIZE
+        already_signed = d.get_sigflags() > 0
+        changed = False
+        if new_page:
+            if already_signed:
+                raise ProcesadorPdfError("El documento ya tiene firmas: agregar una hoja las invalidaría. "
+                                     "Firme en una de sus páginas.")
+            rect = _add_signature_page(d, document_name or src.name, reason, location, size)
+            page = d.page_count - 1
+            changed = True
+        elif page is not None and rect is None:
+            rect = PageSpace(d[page]).find_stamp(size)
+            if rect is None:
+                raise ProcesadorPdfError(f"La página {page + 1} no tiene espacio libre para el sello de la firma. "
+                                     "Elija otra página, indique el lugar o firme en una hoja adicional.")
+            rect = tuple(pymupdf.Rect(rect) * d[page].derotation_matrix)
+        visible = page is not None and rect is not None
+        box = rotation = None
+        if visible:
+            pg = d[page]
+            rotation = pg.rotation
+            shown = pymupdf.Rect(rect) * pg.rotation_matrix       # como se ve en pantalla
+            if signature_image:
+                if already_signed:
+                    raise ProcesadorPdfError("El documento ya tiene firmas: no se puede agregar la imagen sin "
+                                         "invalidarlas. Firme sin imagen manuscrita.")
+                mid = shown.y0 + shown.height * 0.5
+                pg.insert_image(pymupdf.Rect(shown.x0, shown.y0, shown.x1, mid) * pg.derotation_matrix,
+                                filename=str(signature_image), keep_proportion=True, rotate=rotation)
+                shown.y0 = mid
+                changed = True
+            r = shown * pg.derotation_matrix * pg.transformation_matrix     # PDF: origen abajo a la izquierda
+            box = tuple(round(v) for v in r)
+        if changed:
             data = d.tobytes(garbage=3, deflate=True)
     signer = _load_signer(p12, p12_password)
     field_name = f"Firma_{dt.datetime.now():%Y%m%d_%H%M%S}"
@@ -280,12 +367,9 @@ def sign(
     )
     w = IncrementalPdfFileWriter(io.BytesIO(data), strict=False)
     style = None
-    if page is not None and rect is not None:
-        x0, y0, x1, y1 = rect
-        box = (int(x0), int(height - y1), int(x1), int(height - y0))  # PDF: origen abajo a la izquierda
+    if visible:
         fields.append_signature_field(w, fields.SigFieldSpec(field_name, on_page=page, box=box))
-        text = "Firmado digitalmente por:\n%(signer)s\n%(ts)s"
-        style = TextStampStyle(stamp_text=text)
+        style = _stamp_style("Firmado digitalmente por:\n%(signer)s\n%(ts)s", rotation)
     pdf_signer = signers.PdfSigner(meta, signer=signer, stamp_style=style, timestamper=timestamper)
     buf = io.BytesIO()
     try:
