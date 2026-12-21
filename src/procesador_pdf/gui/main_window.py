@@ -146,7 +146,7 @@ class MainWindow(QMainWindow):
         # --- Convertir
         m_conv = bar.addMenu("&Convertir")
         self._act(m_conv, "PDF a Word…", self.pdf_to_word, tip="Crea un documento de Word editable (.docx)")
-        self._act(m_conv, "PDF a Excel…", self.pdf_to_excel, tip="Copia las tablas a un libro de Excel (.xlsx)")
+        self._act(m_conv, "PDF a Excel…", self.pdf_to_excel, tip="Copia las tablas o los movimientos de un extracto bancario a Excel (.xlsx)")
         m_conv.addSeparator()
         self._act(m_conv, "Word a PDF…", lambda: self.office_to_pdf("word"), needs_doc=False)
         self._act(m_conv, "Excel a PDF…", lambda: self.office_to_pdf("excel"), needs_doc=False)
@@ -598,7 +598,8 @@ class MainWindow(QMainWindow):
 
     def pdf_to_excel(self):
         tab = self.current()
-        modes = {"Tablas; las páginas sin tablas, como texto": "auto", "Solo las tablas": "tablas",
+        modes = {"Detectar automáticamente (extracto bancario, tablas o texto)": "auto",
+                 "Extracto bancario: movimientos y resumen por categoría": "extracto", "Solo las tablas": "tablas",
                  "Todo el texto, separado en columnas": "texto"}
         choice, ok = QInputDialog.getItem(self, "PDF a Excel", "Qué copiar:", list(modes), 0, False)
         if not ok:

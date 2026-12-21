@@ -4,6 +4,21 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/). Mientras la versión sea 0.x la interfaz
 de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 
+## [Sin publicar]
+
+### Agregado
+- PDF a Excel reconoce extractos bancarios: una fila por movimiento con fecha, hora, ingresos,
+  egresos y saldo como datos de Excel, y una categoría por concepto (consignaciones, comisiones,
+  GMF, IVA, retiros, entre otras). El libro incluye un resumen por categoría con fórmulas y una
+  comprobación contra el saldo del extracto. Lo que no se puede leer con seguridad queda marcado.
+- Opción «Extracto bancario» en la ventana de PDF a Excel y modo `extracto` en la línea de
+  comandos, los flujos y `core.pdf_to_excel`. El modo automático lo usa si el documento parece
+  un extracto.
+
+### Corregido
+- PDF a Excel dejaba todas las filas en una sola celda cuando la tabla solo tenía líneas entre
+  columnas.
+
 ## [0.7.0] - 2026-12-10
 
 ### Agregado
