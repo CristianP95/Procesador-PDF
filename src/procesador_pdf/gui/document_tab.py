@@ -153,6 +153,10 @@ class DocumentTab(QWidget):
         return self._modified
 
     @property
+    def is_encrypted(self) -> bool:
+        return bool(self._doc is not None and self._doc.metadata.get("encryption"))
+
+    @property
     def has_redactions(self) -> bool:
         return any(m.kind == "redact" for m in self.marks)
 

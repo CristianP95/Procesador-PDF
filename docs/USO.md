@@ -67,8 +67,11 @@ La barra superior tiene Abrir, Guardar, Deshacer, Rehacer y un botón por grupo 
   porque sin ella no se puede quitar la protección. Adobe Reader respeta los permisos; algunos
   visores de navegador ignoran parte de ellos.
 - **Comparar con otro PDF**: diferencias de texto y, opcionalmente, de imagen, página por página.
-- **Firma digital**: firma con un certificado .p12/.pfx (puede crear uno propio). Opciones:
-  bloquear el documento, sello de tiempo de un tercero (necesita internet) e imagen de la firma
+- **Firma digital**: firma con un certificado .p12/.pfx (puede crear uno propio). Elija dónde va:
+  en una página (se muestra con la firma encima, ya ubicada en un espacio libre si lo hay; arrástrela
+  o cambie su tamaño, y un aviso indica si tapa información), en una hoja adicional al final, o sin
+  sello visible. Si el documento ya tiene firmas no se puede agregar la hoja, porque las invalidaría.
+  Otras opciones: bloquear el documento, sello de tiempo de un tercero (necesita internet) e imagen de la firma
   manuscrita. «Verificar firmas» muestra si el documento cambió después de firmarse. Para que
   las firmas de otra persona aparezcan como de confianza, compare con ella la huella SHA-256 y
   agregue su certificado en «Certificados de confianza».

@@ -4,6 +4,22 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/). Mientras la versión sea 0.x la interfaz
 de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 
+## [Sin publicar]
+
+### Agregado
+- Firma digital: antes de firmar se muestra la página con la firma encima para moverla, cambiarle
+  el tamaño o pasar a otra página. Empieza en un espacio libre y avisa si tapa información.
+- Firma digital: opción de firmar en una hoja adicional al final del documento, sin tocar las demás
+  páginas. En la línea de comandos, `firmar --hoja-adicional`.
+- `firmar --pagina N` sin `--zona` busca un espacio libre en esa página (antes la firma quedaba
+  invisible). Desde Python, `core.find_signature_area`.
+
+### Cambiado
+- Al terminar de firmar se abre el documento en la página donde quedó la firma.
+
+### Corregido
+- El sello de la firma digital quedaba de lado o fuera de lugar en páginas giradas o recortadas.
+
 ## [0.7.0] - 2026-12-10
 
 ### Agregado
