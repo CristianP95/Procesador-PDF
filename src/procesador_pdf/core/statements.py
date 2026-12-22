@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pymupdf
 
-from .tables import page_tables, visual_lines
+from .tables import page_tables, split_vertical, visual_lines
 
 
 def _plain(text: str) -> str:
@@ -30,13 +30,13 @@ CATEGORIES: list[tuple[str, str]] = [
     ("Devoluciones y reversiones", r"\brevers|\bdevol|\banulac"),
     ("IVA", r"\biva\b|impuesto a las ventas"),
     ("Retenciones e impuestos", r"\brete|\bica\b|impuesto|\bimpto"),
-    ("Comisiones bancarias", r"\bcomis|\bcuota (de )?manejo"),
-    ("Intereses y rendimientos", r"\binteres|\brendim|\bint\b"),
+    ("Comisiones bancarias", r"\bcomis|\bcuota (de )?manejo|\bfees?\b|\bcharges?\b"),
+    ("Intereses y rendimientos", r"\binteres|\bintrest|\brendim|\bint\b"),
     ("Consignaciones", r"\bconsig|\bdeposito"),
-    ("Retiros", r"\bretiro|\bavance"),
+    ("Retiros", r"\bretiro|\bavance|\bcajero|\bwithdraw|\batm\b"),
     ("Transferencias", r"\btransf|\btraslado|\bach\b|\bpse\b|\btrf\b"),
-    ("Abonos", r"\babono|\brecaudo|\bn\.? ?c\.?(\s|$)|nota credito"),
-    ("Pagos y cargos", r"\bpago|\bcargo|\bcompra|\bcheque|\bn\.? ?d\.?(\s|$)|nota debito|\bdebito"),
+    ("Abonos", r"\babono|\brecaudo|\bpayment from\b|\bn\.? ?c\.?(\s|$)|nota credito"),
+    ("Pagos y cargos", r"\bpago|\bcargo|\bcompra|\bpurchase|\bpayment|\bprepaid|\bcheque|\bn\.? ?d\.?(\s|$)|nota debito|\bdebito"),
 ]
 OTHER = "Otros conceptos"
 _RULES = [(name, re.compile(rx)) for name, rx in CATEGORIES]
@@ -45,10 +45,30 @@ _OUT = re.compile(r"\bn\.? ?d\.?(\s|$)|nota debito|\bdebito|\bcargo|\bpago|\bcom
 _IN = re.compile(r"\bn\.? ?c\.?(\s|$)|nota credito|\babono|\bconsig|\bdeposito|\brendim|\brecaudo|recibid")
 
 
-def classify(description: str) -> str:
-    """Categoría de un movimiento según las palabras de su descripción."""
-    t = _plain(description)
-    return next((name for name, rx in _RULES if rx.search(t)), OTHER)
+_BANK_FEES = re.compile(r"\bcobros?\b|\bcomision|\bcargos? (del )?banco")
+
+
+def classify(description: str, section: str = "") -> str:
+    """Categoría según la descripción y, si no basta, el grupo del extracto en que aparece
+    (por ejemplo, «Compras» o «Cobros del banco»)."""
+    t, group = _plain(description), _plain(section)
+    name = next((name for name, rx in _RULES if rx.search(t)), OTHER)
+    if group and _BANK_FEES.search(group):
+        return "Comisiones bancarias" if name in (OTHER, "Transferencias") else name
+    if group and name == OTHER:
+        return next((n for n, rx in _RULES if rx.search(group)), OTHER)
+    return name
+
+
+def _direction(description: str, section: str = "") -> int | None:
+    """1 si el texto indica un ingreso, -1 si indica un egreso, ``None`` si no es claro."""
+    t, group = _plain(description), _plain(section)
+    if group and not re.search(r"\brendim", t):
+        if _BANK_FEES.search(group):
+            return -1
+        t = group if bool(_OUT.search(group)) != bool(_IN.search(group)) else t
+    out, into = bool(_OUT.search(t)), bool(_IN.search(t))
+    return None if out == into else -1 if out else 1
 
 
 # ============================================================== datos
@@ -131,13 +151,13 @@ def parse_amount(text: str) -> tuple[float, str] | None:
 _ROLES = [(role, re.compile(rx)) for role, rx in (
     ("saldo", r"\bsaldo|\bbalance"),
     ("valor", r"(debito|cargo|retiro)s?\W+(y |o )?(credito|abono|deposito)"),
-    ("debito", r"\bdebito|\bcargos?\b|\bretiros?\b|\begreso|\bsalidas?\b|\bdebit|\bwithdraw"),
-    ("credito", r"\bcredit|\babono|\bconsignaciones|\bdeposit|\bingreso|\bentradas?\b"),
+    ("debito", r"\bdebito|\bcargos?\b|\bretiros?\b|\begreso|\bsalidas?\b|\bdebit|\bwithdraw|^payments?\b|\bpaid out"),
+    ("credito", r"\bcredit|\babono|\bconsignaciones|\bdeposit|\bingreso|\bentradas?\b|^receipts?\b|\bpaid in"),
     ("hora", r"^hora"),
     ("fecha", r"\bfecha|^dia$|\bdate"),
     ("oficina", r"\boficina|\bsucursal|\bcajero|\bcanal|\bciudad|\blugar"),
     ("signo", r"^(d ?/ ?c|c ?/ ?d|naturaleza|signo)$"),
-    ("descripcion", r"\bdescripcion|\bconcepto|\bdetalle|\btransaccion|\bmovimiento|\boperacion|\bdescription"),
+    ("descripcion", r"\bdescripcion|\bconcepto|\bdetalle|\btransaccion|\bmovimiento|\boperacion|\bdescription|\bparticulars|\bdetails|\btransaction"),
     ("documento", r"\bdocumento|\bdcto|\bdoc\b|\bref|\bcheque|\bcomprobante|\bnumero|^no\b|^nro"),
     ("valor", r"\bvalor|\bmonto|\bimporte|\bamount"),
 )]
@@ -293,10 +313,11 @@ class _Raw:
     bottom: float
     date: _Date
     amounts: dict[str, tuple[float, str]] = field(default_factory=dict)
+    section: str = ""
 
 
-_SUMMARY = re.compile(r"\bsaldo|\btotal|\bsubtotal|\bvienen\b|\bvan\b|\bpagina")
-_BANK = re.compile(r"\bextracto|\bbanco|\bcuenta (de )?(ahorro|corriente)|\bsaldo (anterior|inicial)|\bgmf\b")
+_SUMMARY = re.compile(r"\bsaldo|\bbalance|\btotal|\bsubtotal|\bvienen\b|\bvan\b|\bpagina")
+_BANK = re.compile(r"\bextracto|\bbanco|\bcuenta (de )?(ahorro|corriente)|\bsaldo (anterior|inicial)|\bgmf\b|\bbank\b|\bstatement")
 
 
 def _cells(line, header: _Header, edges: list[float]) -> dict[str, str]:
@@ -307,19 +328,39 @@ def _cells(line, header: _Header, edges: list[float]) -> dict[str, str]:
     return {c.role or f"*{c.text}": " ".join(v) for c, v in zip(header.columns, row)}
 
 
+def _sections(page, vertical) -> list[tuple[float, float, str]]:
+    """Grupos de movimientos con un rótulo vertical al lado: ``(arriba, abajo, rótulo)``.
+
+    El grupo es el recuadro de color a cuya altura está centrado el rótulo.
+    """
+    if not vertical:
+        return []
+    fills = [d["rect"] for d in page.get_drawings() if d.get("fill") and d["rect"].width > 0.4 * page.rect.width]
+    groups: dict[tuple[float, float], list[str]] = {}
+    for box, text in sorted(vertical, key=lambda v: v[0].x0):
+        mid = (box.y0 + box.y1) / 2
+        around = [r for r in fills if r.y0 < mid < r.y1 and r.height < 0.8 * page.rect.height]
+        if around:
+            r = min(around, key=lambda r: r.height)
+            groups.setdefault((r.y0, r.y1), []).append(text)
+    return [(y0, y1, " ".join(texts)) for (y0, y1), texts in groups.items()]
+
+
 def _regions(doc, selected, progress):
     """Renglones de cada tramo bajo un encabezado. Una página sin encabezado continúa la anterior."""
     regions, outside, current = [], [], None
     for n, pno in enumerate(selected):
         progress(n)
         page = doc[pno]
-        lines = visual_lines(page.get_text("words"))
+        words, vertical = split_vertical(page)
+        lines = visual_lines(words)
+        sections = _sections(page, vertical)
         tables = page_tables(page)
         ruled = _table_headers(tables)
         boxes = [pymupdf.Rect(r.bbox) for t in tables for r in t.rows]
         body = None if current is None else []
         if body is not None:
-            regions.append((pno, current, body, boxes))
+            regions.append((pno, current, body, boxes, sections))
         i = 0
         while i < len(lines):
             ln = lines[i]
@@ -329,7 +370,7 @@ def _regions(doc, selected, progress):
             header = header or _text_header(lines, i)
             if header:
                 current, body = header, []
-                regions.append((pno, header, body, boxes))
+                regions.append((pno, header, body, boxes, sections))
                 while i < len(lines) and (_top(lines[i]) + _bottom(lines[i])) / 2 < header.bottom:
                     i += 1
                 continue
@@ -346,16 +387,17 @@ def _read_rows(regions):
     skipped: list[tuple[int, str]] = []
     others = []
     edges_by_key: dict = {}
-    for _, header, _, _ in regions:
+    for _, header, *_ in regions:
         if header.key not in edges_by_key:
-            rows = [ln for _, h, body, _ in regions if h.key == header.key
+            rows = [ln for _, h, body, *_ in regions if h.key == header.key
                     for ln in body if _starts_with_date(ln, h)]
             edges_by_key[header.key] = header.edges or _text_edges(header, rows)
     inherited = 0
-    for pno, header, body, boxes in regions:
+    for pno, header, body, boxes, sections in regions:
         edges = edges_by_key[header.key]
         found: list[_Raw] = []
         pending = []
+        closed = False                  # ya pasó el total o saldo final: lo que sigue no son movimientos
         for ln in body:
             cells = _cells(ln, header, edges)
             text = " ".join(w[4] for w in ln)
@@ -369,20 +411,25 @@ def _read_rows(regions):
                 cells.setdefault("hora", hour)
             summary = bool(_SUMMARY.search(_plain(text)))
             described = bool(cells["descripcion"])
-            if date is None and has_amount and described and not stamp and not summary and raws + found:
+            if date is not None:
+                closed = False
+            elif summary and any(amounts.values()):
+                closed = True
+            if date is None and has_amount and described and not (stamp or summary or closed) and raws + found:
                 date = (found or raws)[-1].date
                 inherited += 1
             if date is not None and has_amount and (described or not summary):
                 cells["fecha"] = stamp
                 found.append(_Raw(pno, cells, _top(ln), _bottom(ln), date,
-                                  {r: v for r, v in amounts.items() if v}))
+                                  {r: v for r, v in amounts.items() if v},
+                                  next((t for y0, y1, t in sections if y0 < (_top(ln) + _bottom(ln)) / 2 < y1), "")))
                 for r, v in amounts.items():
                     if v is None:
                         cells[f"!{r}"] = cells[r]
                 continue
             others.append(ln)
             if any(amounts.values()) or date is not None:
-                if not summary:
+                if not (summary or closed):
                     skipped.append((pno, text))
             elif not any(cells.get(r) for r in ("fecha", *_AMOUNT_ROLES, "saldo")):
                 pending.append((ln, cells))
@@ -458,12 +505,13 @@ def _resolve_dates(raws: list[_Raw], text: str, doc, source: Path, notes: list[s
 
 
 def _labelled(lines, rx: str) -> float | None:
-    """Valor escrito después de un rótulo como «Saldo anterior» en el mismo renglón."""
+    """Valor de un rótulo como «Saldo anterior»: el que sigue en el renglón o, si no hay, el que lo precede."""
     for ln in lines:
         text = " ".join(w[4] for w in ln)
         m = re.search(rx, _plain(text))
         if m:
-            for token in _plain(text)[m.end():].replace("$", " ").split():
+            plain = _plain(text).replace("$", " ")
+            for token in plain[m.end():].split() + plain[:m.start()].split()[-1:]:
                 value = parse_amount(token)
                 if value and re.search(r"[.,]\d|^0$|\d{4}", token):
                     return value[0]
@@ -482,9 +530,12 @@ def _set_values(raws: list[_Raw], movements: list[Movement], opening: float | No
     single = [(r, m, r.amounts["valor"]) for r, m in zip(raws, movements)
               if r.amounts.get("valor") and m.income is None and m.expense is None]
     signed = any(v < 0 for _, _, (v, _) in single)
+    marks = {nature for _, _, (_, nature) in single} - {""}
+    # Si solo se marcan los abonos («Cr»), lo que no tiene marca es un cargo, y al contrario
+    unmarked = {"C": "D", "D": "C"}[marks.pop()] if len(marks) == 1 and not signed else ""
     unresolved = {}
     for r, m, (v, nature) in single:
-        mark = nature or _plain(r.cells.get("signo", ""))[:1].upper()
+        mark = nature or _plain(r.cells.get("signo", ""))[:1].upper() or unmarked
         if mark == "D" or (mark != "C" and signed and v < 0):
             m.expense = abs(v)
         elif mark == "C" or signed or v == 0:
@@ -529,9 +580,7 @@ def _set_values(raws: list[_Raw], movements: list[Movement], opening: float | No
             continue
         sign = signs.get(id(m))
         if sign is None:
-            t = _plain(m.description)
-            out, into = bool(_OUT.search(t)), bool(_IN.search(t))
-            sign = None if out == into else -1 if out else 1
+            sign = _direction(m.description, r.section)
             guessed += sign is not None
         if sign is None:
             m.income = v
@@ -545,7 +594,7 @@ def _set_values(raws: list[_Raw], movements: list[Movement], opening: float | No
             m.review.append("El saldo no coincide con el movimiento")
     if guessed:
         notes.append(f"{guessed} movimiento(s) sin signo ni saldo: se tomaron como ingreso o egreso según su "
-                     "descripción.")
+                     "descripción o el grupo en que aparecen.")
     ordered = movements[::-1] if reverse else movements
     if opening is None and ordered[0].balance is not None:
         first = ordered[0]
@@ -573,12 +622,14 @@ def read_statement(doc: pymupdf.Document, selected: list[int], source: Path, *, 
     notes: list[str] = []
     dates = _resolve_dates(raws, text, doc, source, notes)
     labels, extras = {}, []
-    for _, header, _, _ in regions:
+    for _, header, *_ in regions:
         for c in header.columns:
             if c.role:
                 labels.setdefault(c.role, c.text)
             elif c.text and c.text not in extras:
                 extras.append(c.text)
+    natures = {r.amounts["saldo"][1] for r in raws if "saldo" in r.amounts}
+    overdrawn = "D" if "D" in natures else "" if "C" in natures else None      # marca de un saldo en contra
     movements = []
     for r, date in zip(raws, dates):
         c = r.cells
@@ -586,9 +637,9 @@ def read_statement(doc: pymupdf.Document, selected: list[int], source: Path, *, 
         m = Movement(r.page + 1, c.get("descripcion", ""), date, c["fecha"], _parse_time(hour) or hour or None,
                      c.get("oficina", ""), c.get("documento", ""), {x: c.get(f"*{x}", "") for x in extras})
         m.balance = r.amounts["saldo"][0] if "saldo" in r.amounts else None
-        if "saldo" in r.amounts and r.amounts["saldo"][1] == "D":
+        if "saldo" in r.amounts and r.amounts["saldo"][1] == overdrawn:
             m.balance = -abs(m.balance)
-        m.category = classify(m.description)
+        m.category = classify(m.description, r.section)
         if date is None:
             m.review.append("Fecha incompleta")
         bad = [v for k, v in c.items() if k.startswith("!")]
@@ -598,9 +649,9 @@ def read_statement(doc: pymupdf.Document, selected: list[int], source: Path, *, 
     if any("hora" in r.cells for r in raws):
         labels.setdefault("hora", "Hora")
     everything = outside + others
-    opening, closing = _set_values(raws, movements, _labelled(everything, r"\bsaldo (anterior|inicial)"), notes)
+    opening, closing = _set_values(raws, movements, _labelled(everything, r"\bsaldo (anterior|inicial)|\bopening balance"), notes)
     if closing is None:
-        closing = _labelled(everything, r"\bsaldo final|\bnuevo saldo|\bsaldo actual")
+        closing = _labelled(everything, r"\bsaldo final|\bnuevo saldo|\bsaldo actual|\bclosing balance")
     if inherited:
         notes.append(f"{inherited} movimiento(s) sin fecha propia: se usó la del movimiento anterior.")
     return Statement(movements, labels, extras, opening, closing, skipped, notes)
@@ -634,7 +685,7 @@ def statement_workbook(st: Statement):
         columns.append((st.labels["documento"], lambda m: m.document, None, 16))
     for name in st.extras:
         if any(m.extras[name] for m in movs):
-            columns.append((name, lambda m, name=name: m.extras[name], None, 18))
+            columns.append((name, lambda m, name=name: _extra(m.extras[name]), None, 18))
     columns += [("Categoría", lambda m: m.category, None, 42), ("Ingresos", lambda m: m.income, _MONEY, 18),
                 ("Egresos", lambda m: m.expense, _MONEY, 18)]
     if any(m.balance is not None for m in movs):
@@ -727,6 +778,12 @@ def statement_workbook(st: Statement):
             _put(sk, r, 2, line)
         sk.column_dimensions["B"].width = 100
     return wb
+
+
+def _extra(text: str):
+    """Valor de una columna sin función conocida: número solo si trae decimales (no códigos)."""
+    amount = parse_amount(text) if re.search(r"[.,]\d\d\D*$", text) else None
+    return amount[0] if amount else text
 
 
 def _put(ws, row: int, column: int, value):

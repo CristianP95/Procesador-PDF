@@ -170,3 +170,69 @@ def test_linea_de_comandos_modo_extracto(tmp_path, capsys):
     assert cli.main(["a-excel", str(src), "-o", str(tmp_path / "e.xlsx"), "--modo", "extracto"]) == 0
     assert "Movimientos bancarios: 10" in capsys.readouterr().out
     assert office.ConversionReport(tmp_path).movements == 0
+
+
+def test_grupos_con_rotulo_vertical_definen_sentido_y_categoria(tmp_path):
+    """Extracto sin signos ni saldo por renglón, con los movimientos agrupados en recuadros de color."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((60, 40), "Cuenta de ahorros  Diciembre 2025", fontsize=9)
+    page.insert_text((330, 60), "$1,000.00   Saldo anterior", fontsize=9)
+    page.insert_text((330, 74), "$1,349.00   Nuevo saldo", fontsize=9)
+    xs = (60, 130, 220, 400, 520)
+    for x, t in zip(xs, ("FECHA", "VALOR", "MOVIMIENTO", "OFICINA", "DOC")):
+        page.insert_text((x, 100), t, fontsize=9)
+    grupos = [("ABONOS", [("04/12", "$400.00", "Banco Uno", "Procesos", "0351"),
+                          ("05/12", "$200.00", "Transferencia de fondos", "Portal", "0352")]),
+              ("COMPRAS", [("18/12", "$250.00", "Almacen Dos", "Visa", "0441")]),
+              ("COBROS DEL BANCO", [("23/12", "$2.00", "Transf. otra entidad", "Procesos", "0443"),
+                                    ("31/12", "$1.00", "Rendimientos financieros", "", "0000")])]
+    y = 110
+    for n, (rotulo, filas) in enumerate(grupos):
+        alto = 60
+        page.draw_rect(pymupdf.Rect(45, y, 570, y + alto), color=None, fill=(1 - n * .1,) * 3)
+        largo = pymupdf.get_text_length(rotulo, fontsize=6)
+        page.insert_text((35, y + alto / 2 + largo / 2), rotulo, fontsize=6, rotate=90)
+        for i, fila in enumerate(filas):
+            for x, v in zip(xs, fila):
+                page.insert_text((x, y + 20 + 22 * i), v, fontsize=9)
+        y += alto
+    doc.save(tmp_path / "g.pdf")
+    st = _leer(tmp_path / "g.pdf", strict=True)
+    assert [(m.income, m.expense, m.category) for m in st.movements] == [
+        (400, None, "Abonos"), (200, None, "Transferencias"), (None, 250, "Pagos y cargos"),
+        (None, 2, "Comisiones bancarias"), (1, None, "Intereses y rendimientos")]
+    assert (st.opening, st.closing, st.skipped) == (1000, 1349, [])
+    assert statements.balance_difference(st) == 0
+
+
+def test_solo_los_abonos_marcados_y_saldo_en_contra(tmp_path):
+    src = _pdf(tmp_path / "cr.pdf", [[
+        "Bank statement  1 July 2025 to 1 August 2025", "Opening Balance 100.00 Cr",
+        ["Date", "Description", "Amount", "Balance", "Accrued Charges"],
+        ["04 Jul", "POS Purchase Shop", "150.00", "50.00", ""],
+        ["05 Jul", "Payment From Client", "250.00Cr", "200.00Cr", "4.40"],
+        ["01 Aug", "#Service Fees", "4.40", "195.60Cr", ""],
+        ["", "Closing Balance", "", "195.60Cr", ""],
+        ["", "No. Credit Transactions 1", "250.00Cr", "", ""]]], [40, 110, 330, 420, 500], (2, 3, 4))
+    rep = core.pdf_to_excel(src, tmp_path / "cr.xlsx")
+    filas = _hoja(rep.path)
+    assert [(f["Ingresos"], f["Egresos"], f["Saldo"]) for f in filas] == [
+        (None, 150, -50), (250, None, 200), (None, 4.4, 195.6)]
+    assert [f["Categoría"] for f in filas] == ["Pagos y cargos", "Abonos", "Comisiones bancarias"]
+    assert filas[1]["Accrued Charges"] == 4.4
+    assert "coinciden con el saldo final" in rep.message()
+
+
+def test_encabezados_en_ingles_y_saldo_mal_escrito(tmp_path):
+    src = _pdf(tmp_path / "en.pdf", [[
+        ["DATE", "PARTICULARS", "PAYMENTS", "RECEIPTS", "BALANCE"],
+        ["31AUG25", "OPENING BALANCE", "", "", "1,000.00"],
+        ["04SEP25", "DEPOSIT", "", "500.00", "1,500,.00"],
+        ["12SEP25", "WITHDRAWAL", "300.00", "", "1,200.00"],
+        ["30SEP25", "CLOSING BALANCE", "", "", "1,200.00"]]], [40, 120, 330, 420, 510], (2, 3, 4))
+    st = _leer(src, strict=True)
+    assert [(m.date, m.income, m.expense) for m in st.movements] == [
+        (dt.date(2025, 9, 4), 500, None), (dt.date(2025, 9, 12), None, 300)]
+    assert st.movements[0].review == ["Valor no reconocido: 1,500,.00"] and not st.movements[1].review
+    assert statements.balance_difference(st) == 0 and st.skipped == []
