@@ -96,7 +96,7 @@ Acciones disponibles (los parámetros son los de la función de `core` indicada)
 | `censurar` | `terms`, `regex`, `areas` (`{"1": [[x0, y0, x1, y1]]}`), `remove_metadata` |
 | `proteger` | `protect`: `user_password`, `owner_password`, `allow_print`, `allow_copy`... |
 | `desbloquear` | `password` |
-| `firmar` | `sign`: `p12`, `p12_password`, `reason`, `location`, `timestamp_url`... |
+| `firmar` | `sign`: `p12`, `p12_password`, `reason`, `location`, `page`, `new_page`, `timestamp_url`... |
 | `certificar` | `certify`: `author`, `note` |
 | `a-word` / `a-excel` | `pdf_to_word` / `pdf_to_excel`; producen otro formato y van al final |
 
@@ -196,7 +196,8 @@ from procesador_pdf import core
 | Función | Descripción |
 |---|---|
 | `create_certificate(output, name, password, *, email=None, organization=None)` | Certificado personal autofirmado (.p12, RSA 3072). |
-| `sign(input, output, p12, p12_password, *, reason, location, page=None, rect=None, lock=True, signature_image=None, timestamp_url=None)` | Firma PAdES. `timestamp_url` agrega sello de tiempo (p. ej. `core.DEFAULT_TSA`). El resultado se verifica antes de guardarse. |
+| `sign(input, output, p12, p12_password, *, reason, location, page=None, rect=None, lock=True, signature_image=None, timestamp_url=None, new_page=False, document_name=None)` | Firma PAdES. Con `page` y sin `rect` busca un espacio libre en la página; `new_page=True` firma en una hoja adicional al final. `timestamp_url` agrega sello de tiempo (p. ej. `core.DEFAULT_TSA`). El resultado se verifica antes de guardarse. |
+| `find_signature_area(path, page, size=(220, 70))` | Recuadro libre para el sello en esa página, o `None` si no hay espacio. |
 | `verify_signatures(path)` | Estado de cada firma: integridad, cambios posteriores, confianza, huella, sello de tiempo. |
 | `export_public_certificate(p12, password, output)` | Exporta el certificado público (.cer) y devuelve su huella. |
 | `trust_certificate(cert)`, `untrust_certificate(huella)`, `trusted_certificates()` | Lista de certificados de confianza del equipo. |

@@ -19,9 +19,10 @@ from .optimize import (COMPRESS_LEVELS, OcrReport, RepairReport, SizeAnalysis, S
 from .integrity import VerifyResult, certificate_path, certify, file_hash, verify
 from .security import (CompareResult, PageDiff, compare, find_text, find_text_labeled, generate_password,
                        is_encrypted, permissions, protect, redact, unlock)
+from .placement import STAMP_SIZE, STAMP_SIZE_WITH_IMAGE, PageSpace, find_signature_area
 from .signing import (DEFAULT_TSA, SignatureStatus, check_password_strength, create_certificate,
                       damaged_trusted_certificates,
-                      export_public_certificate, sign, signer_certificate, trust_certificate, trust_dir,
+                      export_public_certificate, sign, signer_certificate, signer_name, trust_certificate, trust_dir,
                       trusted_certificates, untrust_certificate, verify_signatures)
 
 recognize_text = ocr  # nombre en lenguaje sencillo (la GUI dice «Reconocer texto»)
@@ -41,6 +42,7 @@ __all__ = [
     "find_libreoffice", "ConversionReport", "WORD_EXTENSIONS", "EXCEL_EXTENSIONS", "insert_images", "insert_signature",
     "compress", "estimate_compression", "analyze", "repair", "ocr", "find_tessdata", "ocr_languages",
     "COMPRESS_LEVELS", "SizeReport", "SizeAnalysis", "RepairReport", "OcrReport",
+    "find_signature_area", "PageSpace", "STAMP_SIZE", "STAMP_SIZE_WITH_IMAGE", "signer_name",
     "create_certificate", "check_password_strength", "sign", "verify_signatures", "SignatureStatus",
     "export_public_certificate", "trust_certificate", "untrust_certificate", "trusted_certificates",
     "trust_dir", "signer_certificate", "DEFAULT_TSA", "damaged_trusted_certificates",

@@ -11,6 +11,18 @@ de programación (`procesador_pdf.core`) puede cambiar entre versiones.
   fecha o palabra y escribir el valor nuevo. Conserva la letra, el tamaño, el color y la alineación
   de las cifras en columna. No aplica a páginas escaneadas. También desde la línea de comandos
   (`corregir-texto`), en flujos por lotes y desde Python (`core.replace_text`, `core.edit_text`).
+- Firma digital: antes de firmar se muestra la página con la firma encima para moverla, cambiarle
+  el tamaño o pasar a otra página. Empieza en un espacio libre y avisa si tapa información.
+- Firma digital: opción de firmar en una hoja adicional al final del documento, sin tocar las demás
+  páginas. En la línea de comandos, `firmar --hoja-adicional`.
+- `firmar --pagina N` sin `--zona` busca un espacio libre en esa página (antes la firma quedaba
+  invisible). Desde Python, `core.find_signature_area`.
+
+### Cambiado
+- Al terminar de firmar se abre el documento en la página donde quedó la firma.
+
+### Corregido
+- El sello de la firma digital quedaba de lado o fuera de lugar en páginas giradas o recortadas.
 
 ## [0.7.0] - 2026-12-10
 

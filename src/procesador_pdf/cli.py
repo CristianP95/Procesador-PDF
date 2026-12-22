@@ -295,7 +295,7 @@ def c_firmar(a):
     tsa = (core.DEFAULT_TSA if a.sello_tiempo == "" else a.sello_tiempo) if a.sello_tiempo is not None else None
     out = core.sign(a.entrada, a.salida, a.certificado, _p12_password(a), reason=a.razon, location=a.lugar,
                     page=a.pagina - 1 if a.pagina else None, rect=a.zona, signature_image=a.imagen,
-                    timestamp_url=tsa, lock=not a.permitir_cambios)
+                    timestamp_url=tsa, lock=not a.permitir_cambios, new_page=a.hoja_adicional)
     return out, f"Firmado: {out}"
 
 
@@ -496,7 +496,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--razon", default="")
     p.add_argument("--lugar", default="")
     p.add_argument("--pagina", type=int, help="página de la firma visible (sin esto, firma invisible)")
-    p.add_argument("--zona", type=_rect, help="recuadro de la firma visible: x0,y0,x1,y1")
+    p.add_argument("--hoja-adicional", action="store_true",
+                   help="firmar en una hoja nueva al final, sin tocar las demás páginas")
+    p.add_argument("--zona", type=_rect, 
+                   help="recuadro de la firma visible: x0,y0,x1,y1 (sin esto se busca un espacio libre)")
     p.add_argument("--imagen", help="imagen de firma manuscrita para la firma visible")
     p.add_argument("--sello-tiempo", nargs="?", const="", help="agregar sello de tiempo (opcional: URL del servidor)")
     p.add_argument("--permitir-cambios", action="store_true", help="no bloquear el documento tras firmar")
