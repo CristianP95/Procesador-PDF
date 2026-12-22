@@ -20,6 +20,7 @@ from .dialogs import MergeDialog, ProtectDialog, SplitDialog, ask_password
 from .document_tab import DocumentTab
 from .about import AboutDialog, app_icon, logo
 from .edit_dialogs import FormDialog, WatermarkDialog
+from .sign_placement import PlacementDialog
 from .worker import run_busy
 from . import tempfiles
 
@@ -767,31 +768,46 @@ class MainWindow(QMainWindow):
         tab = self.current()
         if tab.read_only:
             return tab.can_edit()
+        if tab.password or tab.is_encrypted:
+            return QMessageBox.information(self, "Firmar", "Quite la protección con contraseña antes de firmar "
+                                           "(Seguridad → Desbloquear). La firma debe ser el último paso.")
         row = tab.pages.currentRow()
-        dlg = SignDialog(f"la página {row + 1}", self)
+        dlg = SignDialog(f"la página {row + 1}", self, allow_new_page=not tab.signed)
         if not dlg.exec():
             return
-        out = self._ask_output("Guardar PDF firmado", tab.path.with_name(f"{tab.path.stem}_firmado.pdf"))
-        if not out:
+        opts = dlg.options()
+        # Se abre el certificado antes de elegir el lugar: una contraseña errada se avisa de una vez.
+        signer = self._run("Firmar", core.signer_name, dlg.cert.text(), dlg.pw.text())
+        if signer is None:
             return
         src = tab.materialize()
         page = rect = None
-        if dlg.visible.isChecked():
-            import pymupdf
-            with pymupdf.open(src) as d:
-                r = d[row].rect
-            page, rect = row, (r.width - 250, r.height - 100, r.width - 30, r.height - 30)
-        opts = dlg.options()
-        if page is not None and opts["signature_image"]:
-            rect = (rect[0], rect[1] - 60, rect[2], rect[3])     # más alto para la imagen manuscrita
+        new_page = dlg.on_new_page.isChecked()
+        if dlg.on_page.isChecked():
+            place = PlacementDialog(src, row, signer, opts["signature_image"], allow_new_page=not tab.signed,
+                                    parent=self)
+            if not place.exec():
+                return
+            new_page = place.new_page
+            if not new_page:
+                page, rect = place.placement()
+        out = self._ask_output("Guardar PDF firmado", tab.path.with_name(f"{tab.path.stem}_firmado.pdf"))
+        if not out:
+            return
         res = self._run_bg("Firmar", "Firmando" + (" y obteniendo el sello de tiempo…" if opts["timestamp_url"]
                                                      else "…"),
-                           core.sign, src, out, dlg.cert.text(), dlg.pw.text(), page=page, rect=rect, **opts)
+                           core.sign, src, out, dlg.cert.text(), dlg.pw.text(), page=page, rect=rect,
+                           new_page=new_page, document_name=tab.path.name, **opts)
         if res:
             st = core.verify_signatures(res)[-1]
-            QMessageBox.information(self, "Firmar", "Documento firmado digitalmente y verificado.\n\n"
+            signed_tab = self.open_file(res)
+            where = ""
+            if signed_tab is not None and (new_page or page is not None):
+                shown = signed_tab.pages.count() - 1 if new_page else page
+                signed_tab.go_to_page(shown)
+                where = f"La firma quedó en la página {shown + 1}.\n\n"
+            QMessageBox.information(self, "Firmar", "Documento firmado digitalmente y verificado.\n\n" + where
                                     + "\n".join(st.details) + f"\n\nHuella del certificado:\n{st.fingerprint}")
-            self.open_file(res)
 
     def verify_signatures(self):
         SignaturesDialog(self.current().path, self).exec()

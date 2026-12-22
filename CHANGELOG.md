@@ -6,7 +6,16 @@ de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 
 ## [Sin publicar]
 
+### Agregado
+- Firma digital: antes de firmar se muestra la página con la firma encima para moverla, cambiarle
+  el tamaño o pasar a otra página. Empieza en un espacio libre y avisa si tapa información.
+- Firma digital: opción de firmar en una hoja adicional al final del documento, sin tocar las demás
+  páginas. En la línea de comandos, `firmar --hoja-adicional`.
+- `firmar --pagina N` sin `--zona` busca un espacio libre en esa página (antes la firma quedaba
+  invisible). Desde Python, `core.find_signature_area`.
+
 ### Cambiado
+- Al terminar de firmar se abre el documento en la página donde quedó la firma.
 - PDF a Word produce documentos más parecidos al original y más fáciles de editar:
   - encabezados, pies y número de página quedan en su lugar de Word, no mezclados con el texto;
   - los títulos, viñetas y listas numeradas usan los estilos de Word;
@@ -17,6 +26,7 @@ de programación (`procesador_pdf.core`) puede cambiar entre versiones.
   - se conservan párrafos justificados, subrayados y enlaces, y los gráficos se copian como imagen.
 
 ### Corregido
+- El sello de la firma digital quedaba de lado o fuera de lugar en páginas giradas o recortadas.
 - PDF a Word agregaba hojas casi en blanco cuando el texto ocupaba un poco más que la página.
 - Las páginas escaneadas con texto reconocido salían repetidas: la imagen y además el texto.
 - Las tablas con líneas solo entre columnas quedaban con todas las filas en una sola celda.
