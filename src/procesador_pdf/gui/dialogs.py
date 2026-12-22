@@ -429,7 +429,7 @@ def _wrap(layout) -> QWidget:
 class SignDialog(QDialog):
     """Firma digital con certificado .p12/.pfx."""
 
-    def __init__(self, page_label: str, parent=None):
+    def __init__(self, page_label: str, parent=None, *, allow_new_page: bool = True):
         super().__init__(parent)
         self.setWindowTitle("Firmar digitalmente")
         self.setMinimumWidth(600)
@@ -448,13 +448,18 @@ class SignDialog(QDialog):
         self.location = QLineEdit()
         self.contact = QLineEdit()
         self.contact.setPlaceholderText("Correo o teléfono (opcional)")
-        self.visible = QCheckBox(f"Mostrar un sello visible en {page_label} (abajo a la derecha)")
-        self.visible.setChecked(True)
+        self.on_page = QRadioButton(f"En {page_label}: en el paso siguiente la mueve al lugar que prefiera")
+        self.on_new_page = QRadioButton("En una hoja adicional al final, sin tocar las demás páginas")
+        self.invisible = QRadioButton("Sin sello visible (la firma se ve en el panel de firmas del lector)")
+        self.on_page.setChecked(True)
+        if not allow_new_page:
+            self.on_new_page.setEnabled(False)
+            self.on_new_page.setText("En una hoja adicional (no disponible: invalidaría las firmas que ya tiene)")
         self.image = QLineEdit()
         self.image.setPlaceholderText("Opcional: imagen de su firma manuscrita (PNG/JPG)")
         pick_img = QPushButton("…")
         pick_img.clicked.connect(self._pick_image)
-        self.visible.toggled.connect(lambda on: (self.image.setEnabled(on), pick_img.setEnabled(on)))
+        self.invisible.toggled.connect(lambda on: (self.image.setEnabled(not on), pick_img.setEnabled(not on)))
         self.lock = QCheckBox("Bloquear el documento: cualquier cambio posterior se marcará como violación")
         self.lock.setChecked(True)
         self.tsa = QCheckBox("Agregar sello de tiempo de un tercero (necesita internet)")
@@ -478,7 +483,9 @@ class SignDialog(QDialog):
         form.addRow("Motivo:", self.reason)
         form.addRow("Lugar:", self.location)
         form.addRow("Contacto:", self.contact)
-        form.addRow(self.visible)
+        form.addRow("Dónde va la firma:", self.on_page)
+        form.addRow("", self.on_new_page)
+        form.addRow("", self.invisible)
         form.addRow("Firma manuscrita:", _row(self.image, pick_img))
         form.addRow(QLabel("<b>Seguridad</b>"))
         form.addRow(self.lock)
@@ -530,14 +537,14 @@ class SignDialog(QDialog):
     def accept(self):
         if not self.cert.text() or not Path(self.cert.text()).exists():
             return QMessageBox.warning(self, "Firmar", "Elija un certificado o cree uno.")
-        if self.visible.isChecked() and self.image.text() and not Path(self.image.text()).exists():
+        if not self.invisible.isChecked() and self.image.text() and not Path(self.image.text()).exists():
             return QMessageBox.warning(self, "Firmar", "No se encuentra la imagen de la firma.")
         super().accept()
 
     def options(self) -> dict:
         return dict(reason=self.reason.text(), location=self.location.text(), contact=self.contact.text(),
                     lock=self.lock.isChecked(),
-                    signature_image=(self.image.text() or None) if self.visible.isChecked() else None,
+                    signature_image=None if self.invisible.isChecked() else (self.image.text() or None),
                     timestamp_url=self.tsa_url.text().strip() if self.tsa.isChecked() else None)
 
 

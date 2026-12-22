@@ -14,10 +14,20 @@ de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 - Opción «Extracto bancario» en la ventana de PDF a Excel y modo `extracto` en la línea de
   comandos, los flujos y `core.pdf_to_excel`. El modo automático lo usa si el documento parece
   un extracto.
+- Firma digital: antes de firmar se muestra la página con la firma encima para moverla, cambiarle
+  el tamaño o pasar a otra página. Empieza en un espacio libre y avisa si tapa información.
+- Firma digital: opción de firmar en una hoja adicional al final del documento, sin tocar las demás
+  páginas. En la línea de comandos, `firmar --hoja-adicional`.
+- `firmar --pagina N` sin `--zona` busca un espacio libre en esa página (antes la firma quedaba
+  invisible). Desde Python, `core.find_signature_area`.
+
+### Cambiado
+- Al terminar de firmar se abre el documento en la página donde quedó la firma.
 
 ### Corregido
 - PDF a Excel dejaba todas las filas en una sola celda cuando la tabla solo tenía líneas entre
   columnas.
+- El sello de la firma digital quedaba de lado o fuera de lugar en páginas giradas o recortadas.
 
 ## [0.7.0] - 2026-12-10
 
