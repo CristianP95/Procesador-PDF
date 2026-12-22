@@ -1,8 +1,8 @@
 """Convertir entre PDF y documentos de Office (Word y Excel).
 
 PDF a Word y PDF a Excel usan solo PyMuPDF, python-docx y openpyxl: no necesitan programas
-externos. El resultado es editable: conserva textos, tamaños y estilos de letra, tablas e imágenes,
-pero no reproduce la posición exacta de cada elemento (los dibujos vectoriales no se copian).
+externos. El resultado es editable, pero no reproduce la posición exacta de cada elemento. La conversión
+a Word está en ``pdf_word.py``.
 
 Word a PDF y Excel a PDF tienen tres motores:
 
@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import base64
 import html
-import io
 import os
 import re
 import shutil
@@ -30,11 +29,12 @@ from typing import Callable
 
 import pymupdf
 
+from . import pdf_word
 from ._io import PathLike, open_pdf
 from .errors import ProcesadorPdfError
 from .pages import parse_page_ranges
 from .statements import balance_difference, read_statement, statement_workbook
-from .tables import page_tables as _table_rects, table_rows, visual_lines
+from .tables import page_tables, table_rows, visual_lines
 
 Progress = Callable[[int, int], "bool | None"]
 
@@ -96,38 +96,6 @@ def _atomic(output: PathLike, write: Callable[[Path], None]) -> Path:
 
 
 # ============================================================== PDF a Word
-def _color_hex(c: int) -> str:
-    return f"{c:06X}"
-
-
-def _inside(bbox, rect) -> bool:
-    r = pymupdf.Rect(bbox)
-    inter = r & pymupdf.Rect(rect)
-    return not inter.is_empty and inter.get_area() >= 0.6 * max(r.get_area(), 1)
-
-
-def _body_size(blocks) -> float:
-    sizes: dict[float, int] = {}
-    for b in blocks:
-        for line in b.get("lines", []):
-            for s in line["spans"]:
-                if s["text"].strip():
-                    k = round(s["size"], 1)
-                    sizes[k] = sizes.get(k, 0) + len(s["text"])
-    return max(sizes, key=sizes.get) if sizes else 11.0
-
-
-_BULLETS = str.maketrans({"\uf0b7": "•", "\uf0a7": "▪", "\uf076": "•", "\uf0d8": "➢", "\uf0fc": "✓",
-                          "\uf02d": "-", "\uf0a8": "□"})
-
-
-_BULLET_CHARS = ("•", "▪", "➢", "✓", "□", "–")
-
-
-def _line_text(line) -> str:
-    return "".join(s["text"] for s in line["spans"]).translate(_BULLETS)
-
-
 def pdf_to_word(input: PathLike, output: PathLike, *, pages: str | None = None, password: str | None = None,
                 progress: Progress | None = None) -> ConversionReport:
     """Convierte un PDF en un documento de Word (.docx) editable.
@@ -135,176 +103,8 @@ def pdf_to_word(input: PathLike, output: PathLike, *, pages: str | None = None, 
     ``pages``: páginas a convertir (``"1-3,5"``); por defecto todas. Las páginas escaneadas solo
     tienen imágenes: use antes ``recognize_text`` para obtener texto editable.
     """
-    from docx import Document
-    from docx.enum.section import WD_ORIENT
-    from docx.enum.table import WD_TABLE_ALIGNMENT
-    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
-    from docx.shared import Pt, RGBColor
-
-    report = ConversionReport(Path(output))
-    with open_pdf(input, password, for_edit=False) as doc:
-        selected = _pages(doc, pages)
-        if not selected:
-            raise ProcesadorPdfError("No hay páginas para convertir")
-        word = Document()
-        normal = word.styles["Normal"]
-        normal.paragraph_format.space_before = Pt(0)
-        normal.paragraph_format.space_after = Pt(4)
-        first = doc[selected[0]].rect
-        sec = word.sections[0]
-        sec.page_width, sec.page_height = Pt(first.width), Pt(first.height)
-        sec.orientation = WD_ORIENT.LANDSCAPE if first.width > first.height else WD_ORIENT.PORTRAIT
-        margins_set = False
-        empty_pages = 0
-
-        for n, pno in enumerate(selected):
-            _check_progress(progress, n, len(selected))
-            page = doc[pno]
-            data = page.get_text("dict", sort=True, flags=pymupdf.TEXTFLAGS_DICT | pymupdf.TEXT_PRESERVE_IMAGES)
-            tables = _table_rects(page)
-            tboxes = [t.bbox for t in tables]
-            items = []
-            text_blocks = []
-            for b in data["blocks"]:
-                if any(_inside(b["bbox"], tb) for tb in tboxes):
-                    continue
-                if b["type"] == 0 and any(_line_text(l).strip() for l in b["lines"]):
-                    items.append((b["bbox"][1], b["bbox"][0], "text", b))
-                    text_blocks.append(b)
-                elif b["type"] == 1 and b.get("image"):
-                    items.append((b["bbox"][1], b["bbox"][0], "image", b))
-            for t in tables:
-                items.append((t.bbox[1], t.bbox[0], "table", t))
-            items.sort(key=lambda x: (round(x[0], 0), x[1]))
-            if not items:
-                empty_pages += 1
-
-            content = [pymupdf.Rect(x[3]["bbox"] if x[2] != "table" else x[3].bbox) for x in items]
-            left = min((r.x0 for r in content), default=72)
-            if not margins_set and content:
-                top = min(r.y0 for r in content)
-                right = page.rect.width - max(r.x1 for r in content)
-                bottom = page.rect.height - max(r.y1 for r in content)
-                sec.left_margin = Pt(max(18, min(left, 90)))
-                sec.right_margin = Pt(max(18, min(right, 90)))
-                sec.top_margin = Pt(max(18, min(top, 90)))
-                sec.bottom_margin = Pt(max(18, min(bottom, 90)))
-                margins_set = True
-            usable = page.rect.width - (sec.left_margin.pt + sec.right_margin.pt)
-            body = _body_size(text_blocks)
-            prev_bottom = None
-
-            for y0, x0, kind, obj in items:
-                if kind == "text":
-                    b = obj
-                    bbox = pymupdf.Rect(b["bbox"])
-                    p = word.add_paragraph()
-                    fmt = p.paragraph_format
-                    indent = bbox.x0 - left
-                    if indent > 4:
-                        fmt.left_indent = Pt(min(indent, usable * 0.6))
-                    if prev_bottom is not None and y0 - prev_bottom > body * 1.2:
-                        fmt.space_before = Pt(min(y0 - prev_bottom - body * 0.5, 36))
-                    center = (bbox.x0 + bbox.x1) / 2
-                    if bbox.width < usable * 0.7 and abs(center - page.rect.width / 2) < 12 and bbox.x0 - left > 20:
-                        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                        fmt.left_indent = None
-                    elif bbox.x0 - left > usable * 0.45 and abs(bbox.x1 - (page.rect.width - sec.right_margin.pt)) < 15:
-                        p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-                        fmt.left_indent = None
-                    lines = b["lines"]
-                    width = bbox.width or 1
-                    for i, line in enumerate(lines):
-                        if i > 0:
-                            prev = _line_text(lines[i - 1])
-                            prev_w = lines[i - 1]["bbox"][2] - lines[i - 1]["bbox"][0]
-                            wrapped = prev_w > 0.75 * width and not prev.rstrip().endswith((".", ":", ";"))
-                            starts_item = _line_text(line).lstrip()[:1] in _BULLET_CHARS
-                            if prev.strip() in _BULLET_CHARS:
-                                p.add_run(" ")
-                            elif starts_item:
-                                p.add_run().add_break(WD_BREAK.LINE)
-                            elif wrapped and not prev.endswith("-"):
-                                p.add_run(" ")
-                            elif not wrapped:
-                                p.add_run().add_break(WD_BREAK.LINE)
-                        for j, s in enumerate(line["spans"]):
-                            t = s["text"].translate(_BULLETS)
-                            if i < len(lines) - 1 and j == len(line["spans"]) - 1 and t.endswith("-"):
-                                nxt_w = line["bbox"][2] - line["bbox"][0]
-                                if nxt_w > 0.75 * width:
-                                    t = t[:-1]
-                            if not t:
-                                continue
-                            run = p.add_run(t)
-                            run.font.size = Pt(round(s["size"] * 2) / 2)
-                            fnt = s["font"].split("+")[-1]
-                            base = re.split(r"[-,]", fnt)[0]
-                            if base:
-                                run.font.name = base
-                            run.bold = bool(s["flags"] & 16) or "bold" in fnt.lower()
-                            run.italic = bool(s["flags"] & 2) or "italic" in fnt.lower() or "oblique" in fnt.lower()
-                            if s["flags"] & 1:
-                                run.font.superscript = True
-                            if s.get("color"):
-                                run.font.color.rgb = RGBColor.from_string(_color_hex(s["color"]))
-                    prev_bottom = bbox.y1
-                elif kind == "image":
-                    b = obj
-                    bbox = pymupdf.Rect(b["bbox"])
-                    if bbox.width < 4 or bbox.height < 4:
-                        continue
-                    stream = io.BytesIO(b["image"])
-                    try:
-                        w = min(bbox.width, usable)
-                        p = word.add_paragraph()
-                        indent = bbox.x0 - left
-                        if indent > 4 and indent + w <= usable:
-                            p.paragraph_format.left_indent = Pt(indent)
-                        p.add_run().add_picture(stream, width=Pt(w))
-                        report.images += 1
-                    except Exception:
-                        # Formatos que Word no admite (JPX, JBIG2...): se convierten a PNG
-                        try:
-                            pix = pymupdf.Pixmap(b["image"])
-                            if pix.alpha or pix.colorspace not in (pymupdf.csRGB, pymupdf.csGRAY):
-                                pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
-                            p.add_run().add_picture(io.BytesIO(pix.tobytes("png")), width=Pt(min(bbox.width, usable)))
-                            report.images += 1
-                        except Exception:
-                            pass
-                    prev_bottom = bbox.y1
-                else:
-                    t = obj
-                    rows = t.extract()
-                    if not rows:
-                        continue
-                    ncols = max(len(r) for r in rows)
-                    table = word.add_table(rows=len(rows), cols=ncols)
-                    table.style = "Table Grid"
-                    table.alignment = WD_TABLE_ALIGNMENT.CENTER
-                    for r, row in enumerate(rows):
-                        for c, val in enumerate(row):
-                            if val is not None:
-                                cell = table.cell(r, c)
-                                cell.text = str(val)
-                                for par in cell.paragraphs:
-                                    for run in par.runs:
-                                        run.font.size = Pt(max(7, min(body, 11)))
-                                        if r == 0 and t.header and t.header.external is False:
-                                            run.bold = True
-                    report.tables += 1
-                    word.add_paragraph()
-                    prev_bottom = t.bbox[3]
-
-            if n < len(selected) - 1:
-                word.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
-        report.pages = len(selected)
-        _check_progress(progress, len(selected), len(selected))
-        if empty_pages:
-            report.notes.append(f"{empty_pages} página(s) sin texto ni imágenes reconocibles.")
-        _atomic(output, lambda tmp: word.save(str(tmp)))
-    return report
+    return pdf_word.convert(input, output, pages, password, progress, ConversionReport(Path(output)),
+                            _check_progress, _atomic)
 
 
 # ============================================================== PDF a Excel
@@ -476,7 +276,7 @@ def pdf_to_excel(input: PathLike, output: PathLike, *, pages: str | None = None,
         for n, pno in enumerate(selected):
             _check_progress(progress, n, len(selected))
             page = doc[pno]
-            tables = _table_rects(page) if mode != "texto" else []
+            tables = page_tables(page) if mode != "texto" else []
             for k, t in enumerate(tables, 1):
                 rows = table_rows(page, t)
                 if not rows or not any(any(c for c in r) for r in rows):
@@ -693,16 +493,36 @@ p[style-name='Subtítulo'] => h2:fresh
 """
 
 
+def _docx_image_sizes(src: Path) -> dict[bytes, list[tuple[float, float]]]:
+    """Tamaño en puntos con que aparece cada imagen del documento; mammoth no lo informa."""
+    sizes: dict[bytes, list[tuple[float, float]]] = {}
+    try:
+        from docx import Document
+        word = Document(str(src))
+        for box in word.element.body.xpath(".//wp:inline | .//wp:anchor"):
+            extent, blips = box.xpath("./wp:extent")[0], box.xpath(".//a:blip/@r:embed")
+            if len(blips) == 1:
+                size = int(extent.get("cx")) / 12700, int(extent.get("cy")) / 12700
+                sizes.setdefault(word.part.related_parts[blips[0]].blob, []).append(size)
+    except Exception:
+        pass             # sin el tamaño, la imagen se inserta con el suyo propio
+    return sizes
+
+
 def _word_internal(src: Path, out: Path) -> int:
     if src.suffix.lower() != ".docx":
         raise ProcesadorPdfError(f"El motor integrado solo lee archivos .docx. Para «{src.suffix}» instale "
                                  "Microsoft Word o LibreOffice, o guarde el archivo como .docx.")
     import mammoth
+    sizes = _docx_image_sizes(src)
 
     def image(img):
         with img.open() as f:
-            data = base64.b64encode(f.read()).decode("ascii")
-        return {"src": f"data:{img.content_type};base64,{data}"}
+            raw = f.read()
+        attrs = {"src": f"data:{img.content_type};base64,{base64.b64encode(raw).decode('ascii')}"}
+        if sizes.get(raw):
+            attrs["style"] = "width:{:.0f}pt;height:{:.0f}pt".format(*sizes[raw].pop(0))
+        return attrs
 
     with open(src, "rb") as f:
         result = mammoth.convert_to_html(f, convert_image=mammoth.images.img_element(image), style_map=_STYLE_MAP)

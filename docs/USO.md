@@ -32,9 +32,11 @@ La barra superior tiene Abrir, Guardar, Deshacer, Rehacer y un botón por grupo 
 
 ## Convertir
 
-- **PDF a Word**: crea un documento `.docx` editable con los textos, tamaños y estilos de letra,
-  tablas e imágenes. El diseño puede variar respecto al PDF; los dibujos vectoriales no se copian.
-  Las páginas escaneadas solo tienen imágenes: use antes Optimizar → Reconocer texto.
+- **PDF a Word**: crea un documento `.docx` editable con textos, estilos de letra, títulos, listas,
+  columnas, tablas, imágenes, encabezados y pies de página. Los gráficos se copian como imagen; los
+  fondos de color de la página y los adornos sueltos no se copian. El diseño puede variar un poco
+  respecto al PDF. Las páginas escaneadas se copian como imagen: para obtener texto editable use
+  antes Optimizar → Reconocer texto.
 - **PDF a Excel**: copia las tablas a un libro `.xlsx`, una hoja por tabla. Las cifras escritas
   como `1.234,56` se convierten en números; los códigos con ceros a la izquierda (cédulas,
   cuentas) se conservan como texto. Las páginas sin tablas pueden copiarse como texto separado

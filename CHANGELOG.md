@@ -23,11 +23,27 @@ de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 
 ### Cambiado
 - Al terminar de firmar se abre el documento en la página donde quedó la firma.
+- PDF a Word produce documentos más parecidos al original y más fáciles de editar:
+  - encabezados, pies y número de página quedan en su lugar de Word, no mezclados con el texto;
+  - los títulos, viñetas y listas numeradas usan los estilos de Word;
+  - el texto en dos o tres columnas se conserva en columnas y en orden de lectura;
+  - las tablas conservan color de fondo, alineación, ancho de columnas y celdas combinadas; una
+    tabla que sigue en otra página queda como una sola, con los títulos repetidos;
+  - cada página conserva su tamaño y orientación;
+  - se conservan párrafos justificados, subrayados y enlaces, y los gráficos se copian como imagen.
 
 ### Corregido
 - PDF a Excel dejaba todas las filas en una sola celda cuando la tabla solo tenía líneas entre
   columnas.
 - El sello de la firma digital quedaba de lado o fuera de lugar en páginas giradas o recortadas.
+- PDF a Word agregaba hojas casi en blanco cuando el texto ocupaba un poco más que la página.
+- Las páginas escaneadas con texto reconocido salían repetidas: la imagen y además el texto.
+- En PDF a Word, las tablas con líneas solo entre columnas quedaban con todas las filas en una
+  sola celda.
+- Las páginas giradas repetían el contenido de las tablas en desorden.
+- Las imágenes con transparencia podían quedar con fondo negro.
+- Un carácter no válido en el PDF impedía crear el documento de Word.
+- Word a PDF con el motor integrado cambiaba el tamaño de las imágenes.
 
 ## [0.7.0] - 2026-12-10
 
