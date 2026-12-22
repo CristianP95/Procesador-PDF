@@ -18,6 +18,7 @@ import pymupdf
 from ._io import PathLike, open_pdf
 from .errors import ProcesadorPdfError
 from .pages import parse_page_ranges
+from .tables import _DATO, page_tables
 
 _TEXT_FLAGS = ((pymupdf.TEXTFLAGS_DICT | getattr(pymupdf, "TEXT_COLLECT_STYLES", 0))
                & ~pymupdf.TEXT_PRESERVE_IMAGES)
@@ -36,8 +37,6 @@ _FONTS = {"helvetica": "Arial", "arialmt": "Arial", "arial": "Arial", "times": "
 # Alto de renglón de cada letra respecto a su tamaño; en las demás es cercano a 1,16
 _LINE_HEIGHT = {"Calibri": 1.22, "Carlito": 1.22, "Verdana": 1.215, "Tahoma": 1.21, "Segoe UI": 1.33}
 _DESCENT = 0.22
-# Fechas, horas y cifras: en una tabla sin líneas entre filas, cada una indica una fila
-_VALUE = re.compile(r"^[(+\-]?\$?\s*-?\d[\d.,:/\- ]*\)?[+\-]?$")
 
 
 # ============================================================== elementos de una página
@@ -306,21 +305,6 @@ def _split_by_cells(letters, cells: list[Cell], links: list, strokes: list) -> l
     return out
 
 
-def find_page_tables(page: pymupdf.Page) -> list:
-    """Tablas con líneas de la página.
-
-    ``use_layout=False``: sin el modelo de análisis de diseño de PyMuPDF, que necesita onnxruntime
-    y numpy (más de 100 MB) y no se incluye en el ejecutable.
-    """
-    try:
-        try:
-            return list(page.find_tables(use_layout=False).tables)
-        except TypeError:          # PyMuPDF anterior a 1.27, sin el parámetro
-            return list(page.find_tables().tables)
-    except Exception:
-        return []
-
-
 def _edges(values: list[float]) -> list[float]:
     out: list[float] = []
     for v in sorted(values):
@@ -362,7 +346,7 @@ def _split_rows(t: Table):
     while r < len(t.rows) - 1:
         cells = [c for c in t.cells if c.row <= r < c.row + c.rowspan]
         several = [c for c in cells if len(c.lines) > 1]
-        anchors = [c for c in several if all(_VALUE.match(ln.text) for ln in c.lines)]
+        anchors = [c for c in several if all(_DATO.match(ln.text) for ln in c.lines)]
         if len(several) < 2 or not anchors or any(c.rowspan > 1 for c in cells):
             r += 1
             continue
@@ -489,7 +473,7 @@ def _analyse(doc: pymupdf.Document, pno: int) -> PageData:
     strokes = [d["rect"] for d in drawings if d["rect"].height <= 2.5 and d["rect"].width > 1]
 
     if len(drawings) > 1 or any(len(d["items"]) > 3 for d in drawings):
-        built = [t for t in (_build_table(f, drawings) for f in find_page_tables(page)) if t]
+        built = [t for t in (_build_table(f, drawings) for f in page_tables(page)) if t]
         built.sort(key=lambda t: -(t.x1 - t.x0) * (t.y1 - t.y0))
         for t in built:              # una tabla dentro de otra ya está incluida en la mayor
             if not any(_within(t, (o.x0, o.y0, o.x1, o.y1)) for o in data.tables):

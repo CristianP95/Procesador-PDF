@@ -157,7 +157,7 @@ from procesador_pdf import core
 | Función | Descripción |
 |---|---|
 | `pdf_to_word(input, output, *, pages=None, progress=None)` | PDF a Word (.docx) editable: texto con estilos, tablas e imágenes. Devuelve un informe (`.path`, `.tables`, `.images`, `.message()`). |
-| `pdf_to_excel(input, output, *, pages=None, mode="auto", one_sheet=False, numbers=True)` | Tablas a Excel (.xlsx). `mode`: `"tablas"`, `"texto"` (todo el texto en columnas) o `"auto"`. |
+| `pdf_to_excel(input, output, *, pages=None, mode="auto", one_sheet=False, numbers=True)` | Tablas a Excel (.xlsx). `mode`: `"extracto"` (movimientos bancarios clasificados y con resumen), `"tablas"`, `"texto"` (todo el texto en columnas) o `"auto"` (extracto si lo parece; si no, tablas o texto). |
 | `word_to_pdf(input, output, *, engine="auto")` | Word a PDF. `engine`: `"office"` (Microsoft Word), `"libreoffice"`, `"interno"` (sin programas externos) o `"auto"` (el primero disponible). |
 | `excel_to_pdf(input, output, *, engine="auto", sheets=None)` | Excel (.xlsx, .xlsm, .csv) a PDF; `sheets` elige hojas con el motor integrado. |
 | `office_to_pdf(input, output, *, engine="auto")` | Word o Excel a PDF según la extensión. |

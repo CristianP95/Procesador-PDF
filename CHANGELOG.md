@@ -7,6 +7,13 @@ de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 ## [Sin publicar]
 
 ### Agregado
+- PDF a Excel reconoce extractos bancarios: una fila por movimiento con fecha, hora, ingresos,
+  egresos y saldo como datos de Excel, y una categoría por concepto (consignaciones, comisiones,
+  GMF, IVA, retiros, entre otras). El libro incluye un resumen por categoría con fórmulas y una
+  comprobación contra el saldo del extracto. Lo que no se puede leer con seguridad queda marcado.
+- Opción «Extracto bancario» en la ventana de PDF a Excel y modo `extracto` en la línea de
+  comandos, los flujos y `core.pdf_to_excel`. El modo automático lo usa si el documento parece
+  un extracto.
 - Firma digital: antes de firmar se muestra la página con la firma encima para moverla, cambiarle
   el tamaño o pasar a otra página. Empieza en un espacio libre y avisa si tapa información.
 - Firma digital: opción de firmar en una hoja adicional al final del documento, sin tocar las demás
@@ -26,10 +33,13 @@ de programación (`procesador_pdf.core`) puede cambiar entre versiones.
   - se conservan párrafos justificados, subrayados y enlaces, y los gráficos se copian como imagen.
 
 ### Corregido
+- PDF a Excel dejaba todas las filas en una sola celda cuando la tabla solo tenía líneas entre
+  columnas.
 - El sello de la firma digital quedaba de lado o fuera de lugar en páginas giradas o recortadas.
 - PDF a Word agregaba hojas casi en blanco cuando el texto ocupaba un poco más que la página.
 - Las páginas escaneadas con texto reconocido salían repetidas: la imagen y además el texto.
-- Las tablas con líneas solo entre columnas quedaban con todas las filas en una sola celda.
+- En PDF a Word, las tablas con líneas solo entre columnas quedaban con todas las filas en una
+  sola celda.
 - Las páginas giradas repetían el contenido de las tablas en desorden.
 - Las imágenes con transparencia podían quedar con fondo negro.
 - Un carácter no válido en el PDF impedía crear el documento de Word.
