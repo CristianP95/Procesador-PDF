@@ -23,6 +23,21 @@ def page_tables(page: pymupdf.Page) -> list:
         return []
 
 
+def split_vertical(page: pymupdf.Page) -> tuple[list, list[tuple[pymupdf.Rect, str]]]:
+    """Palabras horizontales de la página y, aparte, los textos verticales con su recuadro.
+
+    Un rótulo vertical junto a la tabla mezclaría renglones que no tienen relación.
+    """
+    vertical = [(pymupdf.Rect(line["bbox"]), "".join(s["text"] for s in line["spans"]).strip())
+                for block in page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)["blocks"]
+                for line in block.get("lines", []) if abs(line["dir"][1]) > 0.7]
+    words = page.get_text("words")
+    if vertical:
+        words = [w for w in words
+                 if not any(pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2) in box for box, _ in vertical)]
+    return words, [(box, text) for box, text in vertical if text]
+
+
 def visual_lines(words) -> list[list]:
     """Agrupa las palabras de ``get_text("words")`` en renglones, de arriba abajo y de izquierda a derecha."""
     lines: list[list] = []

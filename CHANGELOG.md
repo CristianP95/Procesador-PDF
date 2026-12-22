@@ -37,6 +37,10 @@ de programación (`procesador_pdf.core`) puede cambiar entre versiones.
   - se conservan párrafos justificados, subrayados y enlaces, y los gráficos se copian como imagen.
 
 ### Corregido
+- Extractos bancarios: se usan los grupos con rótulo vertical («Abonos», «Compras», «Cobros del
+  banco») para saber si un movimiento es ingreso o egreso y clasificarlo; se entienden los extractos
+  que solo marcan los abonos («Cr»), los saldos en contra, los encabezados en inglés y los rótulos
+  con el valor a la izquierda, y los totales del final ya no se cuentan como movimientos.
 - PDF a Excel dejaba todas las filas en una sola celda cuando la tabla solo tenía líneas entre
   columnas.
 - El sello de la firma digital quedaba de lado o fuera de lugar en páginas giradas o recortadas.
