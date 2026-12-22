@@ -33,6 +33,8 @@ import pymupdf
 from ._io import PathLike, open_pdf
 from .errors import ProcesadorPdfError
 from .pages import parse_page_ranges
+from .statements import balance_difference, read_statement, statement_workbook
+from .tables import page_tables as _table_rects, table_rows, visual_lines
 
 Progress = Callable[[int, int], "bool | None"]
 
@@ -51,6 +53,7 @@ class ConversionReport:
     pages: int = 0
     tables: int = 0
     images: int = 0
+    movements: int = 0
     engine: str = "interno"
     notes: list[str] = field(default_factory=list)
 
@@ -58,6 +61,8 @@ class ConversionReport:
         parts = [f"Archivo creado: {self.path.name}"]
         if self.pages:
             parts.append(f"Páginas procesadas: {self.pages}")
+        if self.movements:
+            parts.append(f"Movimientos bancarios: {self.movements}")
         if self.tables:
             parts.append(f"Tablas: {self.tables}")
         if self.images:
@@ -93,21 +98,6 @@ def _atomic(output: PathLike, write: Callable[[Path], None]) -> Path:
 # ============================================================== PDF a Word
 def _color_hex(c: int) -> str:
     return f"{c:06X}"
-
-
-def _table_rects(page: pymupdf.Page) -> list:
-    """Tablas de la página con la detección clásica (líneas y texto).
-
-    ``use_layout=False``: sin el modelo de análisis de diseño de PyMuPDF, que necesita onnxruntime
-    y numpy (más de 100 MB) y no se incluye en el ejecutable.
-    """
-    try:
-        try:
-            return list(page.find_tables(use_layout=False).tables)
-        except TypeError:          # PyMuPDF anterior a 1.27, sin el parámetro
-            return list(page.find_tables().tables)
-    except Exception:
-        return []
 
 
 def _inside(bbox, rect) -> bool:
@@ -356,14 +346,7 @@ def _text_rows(page: pymupdf.Page) -> list[list[str]]:
     words = page.get_text("words", sort=True)
     if not words:
         return []
-    lines: list[list] = []
-    for w in sorted(words, key=lambda w: ((w[1] + w[3]) / 2, w[0])):
-        mid = (w[1] + w[3]) / 2
-        if lines and abs(lines[-1][0] - mid) < max(2.0, (w[3] - w[1]) * 0.4):
-            lines[-1][1].append(w)
-        else:
-            lines.append([mid, [w]])
-    rows_words = [sorted(ws, key=lambda w: w[0]) for _, ws in lines]
+    rows_words = visual_lines(words)
 
     segments: list[list[float]] = []
     for x0, x1 in sorted((w[0], w[2]) for w in words):
@@ -407,13 +390,35 @@ def _text_rows(page: pymupdf.Page) -> list[list[str]]:
     return rows
 
 
+def _save_statement(st, report: ConversionReport, pages: int, progress: Progress | None) -> ConversionReport:
+    report.pages, report.movements = pages, len(st.movements)
+    wb = statement_workbook(st)
+    _check_progress(progress, pages, pages)
+    diff = balance_difference(st)
+    if diff == 0:
+        report.notes.append("Los movimientos coinciden con el saldo final del extracto.")
+    elif diff is not None:
+        report.notes.append(f"Atención: hay una diferencia de {diff:,.2f} con el saldo final del extracto. "
+                            "Compare el resultado con el PDF.")
+    review = sum(1 for m in st.movements if m.review)
+    if review:
+        report.notes.append(f"{review} movimiento(s) por revisar: vea la columna «Revisar».")
+    if st.skipped:
+        report.notes.append(f"{len(st.skipped)} línea(s) no se pudieron leer: vea la hoja «Líneas por revisar».")
+    report.notes += st.notes
+    _atomic(report.path, lambda tmp: wb.save(str(tmp)))
+    return report
+
+
 def pdf_to_excel(input: PathLike, output: PathLike, *, pages: str | None = None, password: str | None = None,
                  mode: str = "auto", one_sheet: bool = False, numbers: bool = True,
                  progress: Progress | None = None) -> ConversionReport:
     """Extrae las tablas de un PDF a un libro de Excel (.xlsx).
 
-    ``mode``: ``"tablas"`` (solo tablas detectadas), ``"texto"`` (todo el texto, separado en
-    columnas por los espacios) o ``"auto"`` (tablas; las páginas sin tablas, como texto).
+    ``mode``: ``"extracto"`` (movimientos de un extracto bancario, clasificados y con resumen por
+    categoría), ``"tablas"`` (solo tablas detectadas), ``"texto"`` (todo el texto, separado en
+    columnas por los espacios) o ``"auto"`` (extracto si el documento lo parece; si no, tablas, y
+    las páginas sin tablas como texto). Con ``one_sheet`` o sin ``numbers``, ``"auto"`` no busca extractos.
     ``one_sheet``: todas las tablas en una sola hoja, una debajo de otra.
     ``numbers``: convierte a número las celdas con cifras (``1.234,56``).
     """
@@ -421,8 +426,8 @@ def pdf_to_excel(input: PathLike, output: PathLike, *, pages: str | None = None,
     from openpyxl.styles import Alignment, Border, Font, Side
     from openpyxl.utils import get_column_letter
 
-    if mode not in ("auto", "tablas", "texto"):
-        raise ProcesadorPdfError("Modo no válido: use 'auto', 'tablas' o 'texto'")
+    if mode not in ("auto", "extracto", "tablas", "texto"):
+        raise ProcesadorPdfError("Modo no válido: use 'auto', 'extracto', 'tablas' o 'texto'")
     report = ConversionReport(Path(output))
     thin = Side(style="thin", color="999999")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
@@ -459,12 +464,21 @@ def pdf_to_excel(input: PathLike, output: PathLike, *, pages: str | None = None,
 
     with open_pdf(input, password, for_edit=False) as doc:
         selected = _pages(doc, pages)
+        if mode == "extracto" or (mode == "auto" and numbers and not one_sheet):
+            st = read_statement(doc, selected, Path(input), strict=mode == "auto",
+                                progress=lambda n: _check_progress(progress, n, len(selected)))
+            if st:
+                return _save_statement(st, report, len(selected), progress)
+            if mode == "extracto":
+                raise ProcesadorPdfError("No se encontraron movimientos bancarios: se busca una tabla con fecha, "
+                                         "descripción y valor. Pruebe la opción de copiar las tablas; si es un "
+                                         "documento escaneado, use antes «Reconocer texto».")
         for n, pno in enumerate(selected):
             _check_progress(progress, n, len(selected))
             page = doc[pno]
             tables = _table_rects(page) if mode != "texto" else []
             for k, t in enumerate(tables, 1):
-                rows = t.extract()
+                rows = table_rows(page, t)
                 if not rows or not any(any(c for c in r) for r in rows):
                     continue
                 ws, start = sheet(f"Pág {pno + 1} tabla {k}" if len(tables) > 1 else f"Pág {pno + 1}")

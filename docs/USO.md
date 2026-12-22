@@ -39,6 +39,16 @@ La barra superior tiene Abrir, Guardar, Deshacer, Rehacer y un botón por grupo 
   como `1.234,56` se convierten en números; los códigos con ceros a la izquierda (cédulas,
   cuentas) se conservan como texto. Las páginas sin tablas pueden copiarse como texto separado
   en columnas.
+- **PDF a Excel con extractos bancarios**: la opción automática los reconoce; también se puede
+  elegir «Extracto bancario». El libro tiene dos hojas:
+  - *Movimientos*: una fila por movimiento, con filtros, valores separados en ingresos y egresos y
+    una categoría según la descripción (consignaciones, comisiones, GMF, IVA, retiros, etc.).
+  - *Resumen*: cantidad y suma por categoría, y una comprobación contra el saldo del extracto. Si
+    cambia la categoría de un movimiento con la lista desplegable, los totales se actualizan.
+
+  Los movimientos dudosos se explican en la columna *Revisar* y los renglones con valores que no
+  se pudieron leer se copian en la hoja *Líneas por revisar*. Compruebe siempre que la diferencia
+  del resumen sea cero antes de conciliar.
 - **Word a PDF** y **Excel a PDF**: si Microsoft Office o LibreOffice están instalados, la
   aplicación ofrece usarlos (resultado más fiel). Sin ellos funciona igual con el motor
   integrado, que conserva texto, estilos, listas, tablas e imágenes, pero no encabezados, pies de
