@@ -425,9 +425,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = cmd("a-word", c_a_word, "convierte el PDF a Word (.docx)")
     p.add_argument("--paginas", help="páginas a convertir (por defecto todas)")
-    p = cmd("a-excel", c_a_excel, "copia las tablas del PDF a Excel (.xlsx)")
+    p = cmd("a-excel", c_a_excel, "copia las tablas o los movimientos de un extracto bancario a Excel (.xlsx)")
     p.add_argument("--paginas", help="páginas a convertir (por defecto todas)")
-    p.add_argument("--modo", default="auto", choices=["auto", "tablas", "texto"])
+    p.add_argument("--modo", default="auto", choices=["auto", "extracto", "tablas", "texto"],
+                   help="extracto: movimientos bancarios clasificados y con resumen por categoría")
     p.add_argument("--una-hoja", action="store_true", help="todas las tablas en una sola hoja")
     p.add_argument("--sin-numeros", action="store_true", help="no convertir cifras a números")
     p = cmd("a-pdf", c_a_pdf, "convierte Word o Excel a PDF", aliases=["word-a-pdf", "excel-a-pdf"])

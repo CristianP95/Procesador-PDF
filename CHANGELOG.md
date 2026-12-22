@@ -11,6 +11,13 @@ de programación (`procesador_pdf.core`) puede cambiar entre versiones.
   fecha o palabra y escribir el valor nuevo. Conserva la letra, el tamaño, el color y la alineación
   de las cifras en columna. No aplica a páginas escaneadas. También desde la línea de comandos
   (`corregir-texto`), en flujos por lotes y desde Python (`core.replace_text`, `core.edit_text`).
+- PDF a Excel reconoce extractos bancarios: una fila por movimiento con fecha, hora, ingresos,
+  egresos y saldo como datos de Excel, y una categoría por concepto (consignaciones, comisiones,
+  GMF, IVA, retiros, entre otras). El libro incluye un resumen por categoría con fórmulas y una
+  comprobación contra el saldo del extracto. Lo que no se puede leer con seguridad queda marcado.
+- Opción «Extracto bancario» en la ventana de PDF a Excel y modo `extracto` en la línea de
+  comandos, los flujos y `core.pdf_to_excel`. El modo automático lo usa si el documento parece
+  un extracto.
 - Firma digital: antes de firmar se muestra la página con la firma encima para moverla, cambiarle
   el tamaño o pasar a otra página. Empieza en un espacio libre y avisa si tapa información.
 - Firma digital: opción de firmar en una hoja adicional al final del documento, sin tocar las demás
@@ -22,6 +29,8 @@ de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 - Al terminar de firmar se abre el documento en la página donde quedó la firma.
 
 ### Corregido
+- PDF a Excel dejaba todas las filas en una sola celda cuando la tabla solo tenía líneas entre
+  columnas.
 - El sello de la firma digital quedaba de lado o fuera de lugar en páginas giradas o recortadas.
 
 ## [0.7.0] - 2026-12-10
