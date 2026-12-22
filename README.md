@@ -15,7 +15,7 @@ opcional: el sello de tiempo de la firma digital.
 | Ordenar | Unir, dividir (por rangos o en partes iguales), extraer, reordenar arrastrando, girar, eliminar |
 | Optimizar | Comprimir con análisis de tamaño, reconocer texto en escaneos (español e inglés), reparar |
 | Convertir | PDF a Word, PDF a Excel, Word a PDF, Excel a PDF, imágenes a PDF |
-| Editar | Marca de agua (texto o imagen), diligenciar formularios, insertar firma manuscrita, deshacer y rehacer |
+| Editar | Corregir texto directamente en el PDF, marca de agua (texto o imagen), diligenciar formularios, insertar firma manuscrita, deshacer y rehacer |
 | Seguridad | Censurar por texto o por zona, proteger con contraseña y permisos, quitar protección, comparar documentos, firma digital PAdES con sello de tiempo, huella de integridad SHA-256 |
 
 Además, todas las funciones se pueden automatizar desde la línea de comandos, con flujos por

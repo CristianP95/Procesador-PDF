@@ -80,6 +80,11 @@ def _step_images(src, dst, pw, *, placements):
     return core.insert_images(src, dst, items, password=pw)
 
 
+def _step_replace(src, dst, pw, *, changes, pages=None):
+    items = list(changes.items()) if isinstance(changes, dict) else [tuple(c) for c in changes]
+    return core.replace_text(src, dst, items, pages=_pages0(pages, src, pw), password=pw)
+
+
 def _step_word(src, dst, pw, **kw):
     return core.pdf_to_word(src, dst, password=pw, **kw)
 
@@ -119,6 +124,7 @@ PASOS: dict[str, Paso] = {
     "marca-agua": Paso(_std(core.watermark), "core.watermark: text o image, opacity, rotation, position..."),
     "formulario": Paso(_std(core.fill_form), "core.fill_form: values, flatten"),
     "insertar-imagenes": Paso(_step_images, "placements: [{page, rect, image}] (página base 1)"),
+    "corregir-texto": Paso(_step_replace, "changes ({\"texto actual\": \"texto nuevo\"}), pages"),
     "censurar": Paso(_step_redact, "terms, regex, areas ({\"1\": [[x0,y0,x1,y1]]}), remove_metadata"),
     "proteger": Paso(_std(core.protect), "core.protect: user_password, owner_password, allow_*"),
     "desbloquear": Paso(lambda src, dst, pw, **kw: core.unlock(src, dst, kw.pop("password", pw)),

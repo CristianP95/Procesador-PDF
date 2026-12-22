@@ -32,7 +32,7 @@ ProcesadorPDF-cli.exe info carta_firmada.pdf --json
 | Ordenar | `unir`, `dividir`, `extraer`, `ordenar`, `girar`, `eliminar` |
 | Optimizar | `comprimir`, `estimar`, `analizar`, `reparar`, `reconocer-texto` (o `ocr`) |
 | Convertir | `a-word`, `a-excel`, `a-pdf` (Word o Excel a PDF), `imagenes-a-pdf` |
-| Editar | `marca-agua`, `campos`, `llenar`, `llenar-csv`, `insertar-imagen` |
+| Editar | `corregir-texto`, `marca-agua`, `campos`, `llenar`, `llenar-csv`, `insertar-imagen` |
 | Seguridad | `buscar`, `censurar`, `proteger`, `desbloquear`, `permisos`, `comparar` |
 | Firma e integridad | `firmar`, `verificar-firmas`, `crear-certificado`, `certificar`, `verificar-huella` |
 | Automatización | `lote` |
@@ -92,6 +92,7 @@ Acciones disponibles (los parámetros son los de la función de `core` indicada)
 | `marca-agua` | `watermark`: `text` o `image`, `opacity`, `rotation`, `position`, `behind`... |
 | `formulario` | `fill_form`: `values`, `flatten` |
 | `insertar-imagenes` | `placements`: `[{"page": 1, "rect": [x0, y0, x1, y1], "image": "firma.png"}]` |
+| `corregir-texto` | `changes` (`{"texto actual": "texto nuevo"}`), `pages` |
 | `censurar` | `terms`, `regex`, `areas` (`{"1": [[x0, y0, x1, y1]]}`), `remove_metadata` |
 | `proteger` | `protect`: `user_password`, `owner_password`, `allow_print`, `allow_copy`... |
 | `desbloquear` | `password` |
@@ -172,6 +173,9 @@ from procesador_pdf import core
 | `list_fields(input)` | Campos de formulario: nombre, tipo (`texto`, `casilla`, `opción`, `lista`), valor, opciones, página. |
 | `fill_form(input, output, values, *, flatten=False, strict=True)` | Diligencia el formulario con `{campo: valor}`; `flatten` deja los datos fijos. |
 | `fill_from_csv(template, csv_path, output_dir, *, name_column=None, flatten=False)` | Un PDF diligenciado por fila del CSV (separador `,` o `;` detectado automáticamente). |
+| `replace_text(input, output, changes, *, pages=None)` | Cambia textos: `[("texto actual", "texto nuevo"), ...]`. No aplica a páginas escaneadas. Devuelve un informe con `applied` y `warnings`. |
+| `list_text(input, pages=None)` | Textos que se pueden corregir: `text`, `page`, `rect`, `font`, `size`. |
+| `edit_text(input, output, edits)` | Cambia textos concretos: `[TextEdit(page, rect, old, new), ...]`, con los datos de `list_text`. |
 | `insert_images(input, output, placements)` | Inserta imágenes: `[(página_base0, rect, ruta_imagen), ...]`. |
 
 ## Seguridad

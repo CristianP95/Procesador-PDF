@@ -7,6 +7,10 @@ de programación (`procesador_pdf.core`) puede cambiar entre versiones.
 ## [Sin publicar]
 
 ### Agregado
+- Corregir texto directamente en el PDF (Editar, Corregir texto, o Ctrl+E): clic sobre un número,
+  fecha o palabra y escribir el valor nuevo. Conserva la letra, el tamaño, el color y la alineación
+  de las cifras en columna. No aplica a páginas escaneadas. También desde la línea de comandos
+  (`corregir-texto`), en flujos por lotes y desde Python (`core.replace_text`, `core.edit_text`).
 - PDF a Excel reconoce extractos bancarios: una fila por movimiento con fecha, hora, ingresos,
   egresos y saldo como datos de Excel, y una categoría por concepto (consignaciones, comisiones,
   GMF, IVA, retiros, entre otras). El libro incluye un resumen por categoría con fórmulas y una

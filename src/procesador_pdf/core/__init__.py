@@ -10,6 +10,8 @@ from .convert import IMAGE_EXTENSIONS, images_to_pdf
 from .office import (EXCEL_EXTENSIONS, WORD_EXTENSIONS, ConversionReport, available_engines, excel_to_pdf,
                      find_libreoffice, office_to_pdf, pdf_to_excel, pdf_to_word, word_to_pdf)
 from .edit import insert_images, insert_signature
+from .text_edit import (AppliedEdit, TextEdit, TextEditReport, TextSegment, apply_text_edits, edit_text, list_text,
+                        page_text, replace_text)
 from .watermark import POSITIONS as WATERMARK_POSITIONS, apply_watermark, watermark
 from .forms import FormField, fill_doc, fill_form, fill_from_csv, list_fields
 from .optimize import (COMPRESS_LEVELS, OcrReport, RepairReport, SizeAnalysis, SizeReport, analyze, compress,
@@ -26,6 +28,8 @@ from .signing import (DEFAULT_TSA, SignatureStatus, check_password_strength, cre
 recognize_text = ocr  # nombre en lenguaje sencillo (la GUI dice «Reconocer texto»)
 
 __all__ = [
+    "list_text", "page_text", "edit_text", "replace_text", "apply_text_edits", "TextSegment", "TextEdit",
+    "TextEditReport", "AppliedEdit",
     "watermark", "apply_watermark", "WATERMARK_POSITIONS",
     "list_fields", "fill_form", "fill_doc", "fill_from_csv", "FormField", "recognize_text",
     "ProcesadorPdfError", "PasswordError", "PageRangeError",

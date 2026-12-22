@@ -1,9 +1,9 @@
 """Widgets de páginas: lista de miniaturas reordenable y vista previa con dibujo de zonas."""
 from __future__ import annotations
 
-from PySide6.QtCore import QItemSelectionModel, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QItemSelectionModel, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QListView, QListWidget, QMenu, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QLineEdit, QListView, QListWidget, QWidget
 
 
 class PageList(QListWidget):
@@ -197,10 +197,61 @@ class PageList(QListWidget):
                 p.drawLine(rect.left(), y, rect.right(), y)
 
 
+class TextEditor(QLineEdit):
+    """Cuadro para corregir un texto directamente sobre la página."""
+
+    accepted = Signal()
+    cancelled = Signal()
+
+    def __init__(self, view: QWidget, text: str, box: QRectF, size: float):
+        super().__init__(text, view)
+        self._box = box
+        font = self.font()
+        font.setPixelSize(max(12, round(size)))
+        self.setFont(font)
+        self.setStyleSheet("QLineEdit { background: white; color: black; border: 2px solid #1976d2; padding: 0 2px; }")
+        self.textChanged.connect(self._fit)
+        self.returnPressed.connect(self.accepted.emit)
+        self._fit()
+
+    def _fit(self):
+        """El cuadro crece con el texto, sin salirse de la página."""
+        width = max(round(self._box.width()), self.fontMetrics().horizontalAdvance(self.text())) + 24
+        width = min(max(width, 80), self.parentWidget().width())
+        height = self.fontMetrics().height() + 8
+        x = min(max(0, round(self._box.x()) - 5), self.parentWidget().width() - width)
+        y = min(max(0, round(self._box.center().y() - height / 2)), max(0, self.parentWidget().height() - height))
+        self.setGeometry(x, y, width, height)
+
+    def start(self):
+        self.show()
+        self.setFocus()
+        self.selectAll()
+
+    def close_quietly(self):
+        self.blockSignals(True)
+        self.hide()
+        self.deleteLater()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape:
+            self.cancelled.emit()
+            return
+        super().keyPressEvent(e)
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        # Cambiar de ventana (p. ej. para copiar un dato) o abrir el menú contextual no termina la edición.
+        if e.reason() not in (Qt.ActiveWindowFocusReason, Qt.PopupFocusReason):
+            self.accepted.emit()
+
+
 class PageView(QWidget):
-    """Muestra una página grande. En modo dibujo permite trazar recuadros con el ratón."""
+    """Muestra una página grande. En modo dibujo permite trazar recuadros con el ratón; en modo
+    texto resalta el texto bajo el cursor y avisa cuando se pulsa."""
 
     rect_drawn = Signal(QRectF)       # en píxeles de la imagen mostrada
+    text_clicked = Signal(QPointF)    # en píxeles de la imagen mostrada
     mark_menu_requested = Signal(int, QPoint)   # índice de la marca bajo el cursor (-1 si ninguna), posición global
 
     COLORS = {"redact": QColor(0, 0, 0, 170), "redact-texto": QColor(120, 0, 0, 170),
@@ -213,6 +264,8 @@ class PageView(QWidget):
         self._start: QPoint | None = None
         self._current: QRect | None = None
         self.mode: str | None = None
+        self._spots: list[QRectF] = []
+        self._hover: QRectF | None = None
         self.setMouseTracking(True)
 
     def set_page(self, pix: QPixmap, marks):
@@ -223,7 +276,25 @@ class PageView(QWidget):
 
     def set_mode(self, mode: str | None):
         self.mode = mode
-        self.setCursor(Qt.CrossCursor if mode else Qt.ArrowCursor)
+        self.setCursor(Qt.CrossCursor if mode in ("redact", "image") else Qt.ArrowCursor)
+
+    def set_spots(self, spots: list[QRectF]):
+        """Zonas con texto que se puede corregir."""
+        self._spots, self._hover = spots, None
+        self.update()
+
+    def _set_hover(self, pos: QPointF | None):
+        hits = [r for r in self._spots if pos is not None and r.contains(pos)]
+        hover = min(hits, key=lambda r: r.width() * r.height(), default=None)
+        if hover != self._hover:
+            self._hover = hover
+            self.setCursor(Qt.IBeamCursor if hover is not None else Qt.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, e):
+        if self.mode == "text":
+            self._set_hover(None)
+        super().leaveEvent(e)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -234,6 +305,9 @@ class PageView(QWidget):
                 scaled = img.scaled(r.size().toSize(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
                 p.drawPixmap(r.topLeft().toPoint(), scaled)
                 p.setPen(QPen(QColor(30, 110, 230), 1, Qt.DashLine))
+                p.setBrush(Qt.NoBrush)
+            elif kind == "text":         # la página ya se muestra con el texto corregido
+                p.setPen(QPen(QColor(46, 125, 50), 1, Qt.DashLine))
                 p.setBrush(Qt.NoBrush)
             elif kind == "outline":      # vista de resultado: la página ya viene censurada
                 p.setPen(QPen(QColor(220, 40, 40), 1, Qt.DashLine))
@@ -246,6 +320,10 @@ class PageView(QWidget):
                 p.setPen(QPen(QColor(255, 190, 0), 3))
                 p.setBrush(Qt.NoBrush)
                 p.drawRect(r.adjusted(-3, -3, 3, 3))
+        if self._hover is not None:
+            p.setPen(QPen(QColor(25, 118, 210), 1))
+            p.setBrush(QColor(25, 118, 210, 40))
+            p.drawRect(self._hover)
         if self._current is not None:
             p.setPen(QPen(QColor(220, 40, 40), 2, Qt.DashLine))
             p.setBrush(QColor(220, 40, 40, 40))
@@ -259,12 +337,17 @@ class PageView(QWidget):
         self.mark_menu_requested.emit(idx, e.globalPos())
 
     def mousePressEvent(self, e):
-        if self.mode and e.button() == Qt.LeftButton:
+        if self.mode == "text":
+            if e.button() == Qt.LeftButton:
+                self.text_clicked.emit(e.position())
+        elif self.mode and e.button() == Qt.LeftButton:
             self._start = e.position().toPoint()
             self._current = QRect(self._start, self._start)
 
     def mouseMoveEvent(self, e):
-        if self._start is not None:
+        if self.mode == "text":
+            self._set_hover(e.position())
+        elif self._start is not None:
             self._current = QRect(self._start, e.position().toPoint()).normalized().intersected(self.rect())
             self.update()
 

@@ -6,7 +6,7 @@
 - A la izquierda están las miniaturas de las páginas; a la derecha, la vista previa.
 - En la vista previa, la rueda del ratón desplaza la página y, al llegar al borde, pasa a la
   siguiente o a la anterior. Re Pág y Av Pág cambian de página; Ctrl + rueda acerca o aleja.
-- Los cambios de páginas, zonas censuradas y firmas quedan pendientes (la pestaña muestra un
+- Los cambios de páginas, zonas censuradas, textos corregidos y firmas quedan pendientes (la pestaña muestra un
   punto) hasta Guardar (Ctrl+S) o Guardar como.
 - Deshacer (Ctrl+Z) y Rehacer (Ctrl+Y) funcionan también después de guardar, durante la sesión.
 - Las operaciones que producen un documento nuevo (unir, comprimir, proteger, marca de agua,
@@ -61,6 +61,17 @@ La barra superior tiene Abrir, Guardar, Deshacer, Rehacer y un botón por grupo 
 
 ## Editar
 
+- **Corregir texto** (Ctrl+E): cambia un número, una fecha o una palabra sin pasar por Word. Al
+  mover el ratón sobre la página se resalta cada texto; haga clic, escriba la corrección y pulse
+  Enter (Esc cancela; dejarlo vacío borra el texto). Un borde verde punteado marca lo corregido, que
+  queda pendiente hasta guardar; con clic derecho se quita. Tenga en cuenta:
+  - No aplica a páginas escaneadas, porque su texto es una imagen, ni a los campos de formulario,
+    que se cambian con Diligenciar formulario.
+  - Se corrige línea por línea: el resto del párrafo no se reacomoda. Si el texto nuevo no cabe, se
+    reduce la letra y se avisa.
+  - Los PDF suelen traer solo las letras que usan. Si falta alguna, se usa la misma letra del sistema
+    o una parecida, y se avisa.
+  - En un documento firmado digitalmente, la corrección invalida la firma.
 - **Marca de agua**: texto o imagen, en el centro, repetida, arriba o abajo; color, tamaño,
   giro, opacidad, detrás del contenido y rango de páginas. La vista previa muestra el resultado.
 - **Diligenciar formulario**: lista los campos del PDF por página. «Aplanar» deja los datos

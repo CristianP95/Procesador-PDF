@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import shutil
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pymupdf
@@ -26,7 +26,7 @@ from procesador_pdf import core
 
 from . import tempfiles
 from .censor_panel import CensorPanel
-from .page_widgets import PageList, PageView
+from .page_widgets import PageList, PageView, TextEditor
 
 THUMB = 120
 ROLE_PAGE = Qt.UserRole        # índice original (base 0)
@@ -36,12 +36,17 @@ MAX_UNDO = 100
 
 @dataclass
 class Mark:
-    kind: str                  # "redact" | "image"
+    kind: str                  # "redact" | "image" | "text"
     page: int                  # índice original
     rect: tuple                # puntos PDF, sistema sin rotar
     image: str | None = None
     origin: str = "zona"       # "zona" (dibujada) | "texto" (búsqueda)
-    label: str = ""            # texto encontrado (censura por texto)
+    label: str = ""            # texto encontrado (censura por texto) o texto original (corrección)
+    new_text: str = ""         # corrección: texto nuevo
+    area: tuple = ()           # corrección: zona que ocupa el texto nuevo
+
+    def edit(self) -> core.TextEdit:
+        return core.TextEdit(self.page, self.rect, self.label, self.new_text)
 
 
 def _to_qpixmap(pix: pymupdf.Pixmap) -> QPixmap:
@@ -73,6 +78,8 @@ class DocumentTab(QWidget):
         self._doc: pymupdf.Document | None = None
         self._thumbs: list[QPixmap] = []
         self._preview_page: int | None = None
+        self._texts: dict[int, list[core.TextSegment]] = {}     # textos editables por página original
+        self._editor: TextEditor | None = None
         self._undo: list[tuple] = []          # (estado, descripción)
         self._redo: list[tuple] = []
         self._file_undo: list[tuple] = []     # versiones guardadas: (copia, estado, undo, redo, desc)
@@ -97,6 +104,7 @@ class DocumentTab(QWidget):
         self.view = PageView()
         self.view.rect_drawn.connect(self._on_rect_drawn)
         self.view.mark_menu_requested.connect(self._mark_menu)
+        self.view.text_clicked.connect(self._edit_text_at)
         self.scroll = QScrollArea()
         self.scroll.setWidget(self.view)
         self.scroll.setAlignment(Qt.AlignCenter)
@@ -110,16 +118,24 @@ class DocumentTab(QWidget):
         bar.addWidget(self.page_label, 1)
         self.btn_redact = self._tool(bar, "■ Zona", "Censurar zona: dibuje recuadros sobre la página", True)
         self.btn_sign = self._tool(bar, "Firma", "Dibuje el recuadro donde irá la imagen de su firma", True)
+        self.btn_text = self._tool(bar, "Corregir texto", "Haga clic en un número, fecha o texto de la página "
+                                   "para cambiarlo (Ctrl+E)", True)
         bar.addSpacing(12)
         self._tool(bar, "−", "Alejar").clicked.connect(lambda: self.set_zoom(self.zoom / 1.25))
         self._tool(bar, "+", "Acercar").clicked.connect(lambda: self.set_zoom(self.zoom * 1.25))
         self._tool(bar, "Ajustar", "Ajustar al ancho").clicked.connect(self.fit_width)
         self.btn_redact.toggled.connect(lambda on: self._set_mode("redact" if on else None))
         self.btn_sign.toggled.connect(lambda on: self._set_mode("image" if on else None))
+        self.btn_text.toggled.connect(lambda on: self._set_mode("text" if on else None))
+        self.notice = QLabel()
+        self.notice.setWordWrap(True)
+        self.notice.setTextFormat(Qt.PlainText)
+        self.notice.hide()
         center = QWidget()
         rl = QVBoxLayout(center)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.addLayout(bar)
+        rl.addWidget(self.notice)
         rl.addWidget(self.scroll, 1)
 
         self.censor = CensorPanel(self)
@@ -198,10 +214,13 @@ class DocumentTab(QWidget):
             parts.append("FIRMADO DIGITALMENTE: cualquier cambio invalidará la firma")
         nr = sum(m.kind == "redact" for m in self.marks)
         ni = sum(m.kind == "image" for m in self.marks)
+        nt = sum(m.kind == "text" for m in self.marks)
         if nr:
             parts.append(f"{nr} zona(s) por censurar")
         if ni:
             parts.append(f"{ni} firma(s)")
+        if nt:
+            parts.append(f"{nt} texto(s) corregido(s)")
         if self._modified:
             parts.append("cambios sin guardar (Ctrl+S)")
         self.info.setText("  ·  ".join(parts) +
@@ -211,6 +230,7 @@ class DocumentTab(QWidget):
     # ------------------------------------------------------------ carga
     def reload(self, *, from_disk: bool = True):
         """Vuelve a leer el documento. ``from_disk``: desde ``path`` (descarta la versión de deshacer)."""
+        self._discard_editor()
         source = self.path if from_disk else self._source
         # Se abre el documento nuevo antes de cerrar el anterior: si la lectura falla, la pestaña
         # conserva el documento que tenía en lugar de quedar con uno cerrado.
@@ -222,6 +242,7 @@ class DocumentTab(QWidget):
         self.pages.blockSignals(True)
         self.pages.clear()
         self._thumbs.clear()
+        self._texts.clear()
         self.marks.clear()
         self.selected_marks.clear()
         auth = 0
@@ -280,6 +301,7 @@ class DocumentTab(QWidget):
 
     def release(self):
         """Cierra el documento y borra sus copias temporales (versiones y cambios sin guardar)."""
+        self._discard_editor()
         if self._doc is not None:
             self._doc.close()
             self._doc = None
@@ -337,21 +359,30 @@ class DocumentTab(QWidget):
         t = t * pymupdf.Matrix(1, 0, 0, 1, -bbox.x0, -bbox.y0)
         return m, t
 
-    def _render_redacted(self, orig: int, m: pymupdf.Matrix) -> pymupdf.Pixmap:
-        """La página como quedará: se aplican las censuras sobre una copia en memoria."""
+    def _render_result(self, orig: int, m: pymupdf.Matrix, redact: bool) -> pymupdf.Pixmap:
+        """La página como quedará: se aplican las correcciones de texto (y, con ``redact``, las
+        censuras) sobre una copia en memoria."""
         tmp = pymupdf.open()
         try:
             tmp.insert_pdf(self._doc, from_page=orig, to_page=orig)
+            self._apply_text_marks(tmp, [mk for mk in self.marks if mk.page == orig and mk.kind == "text"])
             page = tmp[0]
-            for mk in self.marks:
-                if mk.page == orig and mk.kind == "redact":
-                    page.add_redact_annot(pymupdf.Rect(mk.rect), fill=(0, 0, 0))
-            page.apply_redactions()
+            if redact:
+                for mk in self.marks:
+                    if mk.page == orig and mk.kind == "redact":
+                        page.add_redact_annot(pymupdf.Rect(mk.rect), fill=(0, 0, 0))
+                page.apply_redactions()
             return page.get_pixmap(matrix=m, alpha=False)
         finally:
             tmp.close()
 
+    @staticmethod
+    def _apply_text_marks(doc: pymupdf.Document, marks: list[Mark]) -> list[core.AppliedEdit]:
+        """Aplica correcciones de una misma página sobre un documento que solo contiene esa página."""
+        return core.apply_text_edits(doc, [replace(mk, page=0).edit() for mk in marks]) if marks else []
+
     def show_preview(self):
+        self.commit_editor()
         it = self.pages.currentItem()
         if it is None or self._doc is None:
             self.view.set_page(QPixmap(), [])
@@ -363,14 +394,16 @@ class DocumentTab(QWidget):
         m, t = self._render_matrix(orig, pending)
         result = self.preview_result and any(mk.page == orig and mk.kind == "redact" for mk in self.marks)
         try:
-            pix = self._render_redacted(orig, m) if result else self._doc[orig].get_pixmap(matrix=m, alpha=False)
+            edited = any(mk.page == orig and mk.kind == "text" for mk in self.marks)
+            pix = self._render_result(orig, m, result) if result or edited else \
+                self._doc[orig].get_pixmap(matrix=m, alpha=False)
         except Exception:
             pix, result = self._doc[orig].get_pixmap(matrix=m, alpha=False), False
         marks = []
         selected = {id(x) for x in self.selected_marks}
         for mk in self.marks:
             if mk.page == orig:
-                r = pymupdf.Rect(mk.rect) * t
+                r = pymupdf.Rect(mk.area or mk.rect) * t
                 img = QPixmap(mk.image).transformed(QTransform().rotate(pending)) if mk.image else None
                 if mk.kind == "redact":
                     kind = "outline" if result else ("redact-texto" if mk.origin == "texto" else "redact")
@@ -378,6 +411,7 @@ class DocumentTab(QWidget):
                     kind = mk.kind
                 marks.append((kind, QRectF(r.x0, r.y0, r.width, r.height), img, id(mk) in selected))
         self.view.set_page(_to_qpixmap(pix), marks)
+        self._refresh_text_spots()
         extra = "  ·  vista del resultado final" if result else ""
         self.page_label.setText(f"Página {self.pages.row(it) + 1} de {self.pages.count()}  ·  "
                                 f"{int(self.zoom * 100)} %{extra}")
@@ -466,8 +500,17 @@ class DocumentTab(QWidget):
 
     def find_hits(self, terms: list[str], regex: bool, progress=None) -> dict:
         """Busca los textos en el documento (no toca la interfaz: puede ejecutarse en otro hilo)."""
-        return core.find_text_labeled(self._source, terms, regex=regex, password=self.password,
-                                      progress=progress)
+        edits = [m.edit() for m in self.marks if m.kind == "text"]
+        if not edits:
+            return core.find_text_labeled(self._source, terms, regex=regex, password=self.password,
+                                          progress=progress)
+        # Con correcciones pendientes se busca en el texto corregido, que es el que se censurará.
+        tmp = self._temp() / "busqueda.pdf"
+        try:
+            core.edit_text(self._source, tmp, edits, password=self.password)
+            return core.find_text_labeled(tmp, terms, regex=regex, password=self.password, progress=progress)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def search_and_mark(self, terms: list[str], regex: bool, hits: dict | None = None) -> tuple[int, int, str]:
         """Busca los textos y los agrega como zonas pendientes. Devuelve (encontradas, nuevas, páginas).
@@ -492,8 +535,9 @@ class DocumentTab(QWidget):
 
     # ------------------------------------------------------------ zonas y firmas
     def _set_mode(self, mode: str | None):
+        self.commit_editor()
         if mode and not self.can_edit():
-            for b in (self.btn_redact, self.btn_sign):
+            for b in (self.btn_redact, self.btn_sign, self.btn_text):
                 b.blockSignals(True)
                 b.setChecked(False)
                 b.blockSignals(False)
@@ -505,7 +549,7 @@ class DocumentTab(QWidget):
             if not self.signature_image:
                 self.btn_sign.setChecked(False)
                 return
-        for b, m in ((self.btn_redact, "redact"), (self.btn_sign, "image")):
+        for b, m in ((self.btn_redact, "redact"), (self.btn_sign, "image"), (self.btn_text, "text")):
             if m != mode and b.isChecked():
                 b.blockSignals(True)
                 b.setChecked(False)
@@ -514,6 +558,105 @@ class DocumentTab(QWidget):
         if mode == "redact" and not self.censor_open:
             self.show_censor_panel()
         self.view.set_mode(mode)
+        self._refresh_text_spots()
+
+    # ------------------------------------------------------------ corregir texto
+    def _page_texts(self, orig: int) -> list[core.TextSegment]:
+        if orig not in self._texts:
+            self._texts[orig] = core.page_text(self._doc, orig)
+        return self._texts[orig]
+
+    def _text_mark(self, seg: core.TextSegment) -> Mark | None:
+        return next((m for m in self.marks if m.kind == "text" and m.page == seg.page and m.rect == seg.rect), None)
+
+    def _text_spots(self) -> list[tuple[core.TextSegment, Mark | None, pymupdf.Rect]]:
+        """Textos de la página mostrada, con su corrección pendiente y su zona en puntos PDF."""
+        spots = []
+        for seg in self._page_texts(self._preview_page):
+            mk = self._text_mark(seg)
+            spots.append((seg, mk, pymupdf.Rect(mk.area or mk.rect) if mk else pymupdf.Rect(seg.rect)))
+        return spots
+
+    def _view_matrix(self) -> pymupdf.Matrix:
+        return self._render_matrix(self._preview_page, self.pages.currentItem().data(ROLE_ROT))[1]
+
+    def _refresh_text_spots(self):
+        """Actualiza los textos que se pueden pulsar y la ayuda que se muestra sobre la página."""
+        if self.view.mode != "text" or self._preview_page is None or self.pages.currentItem() is None:
+            self.view.set_spots([])
+            self.notice.hide()
+            return
+        t = self._view_matrix()
+        spots = [r * t for _, _, r in self._text_spots()]
+        self.view.set_spots([QRectF(r.x0, r.y0, r.width, r.height) for r in spots])
+        self._notify("Haga clic en el texto que quiere corregir. Enter confirma; Esc cancela." if spots else
+                     "Esta página no tiene texto que se pueda corregir: es una imagen (escaneada) o está vacía.")
+
+    def _notify(self, text: str, warning: bool = False):
+        self.notice.setText(text)
+        self.notice.setStyleSheet("padding: 4px; color: #7a4b00; background: #fff3d6" if warning else
+                                  "padding: 4px; color: #1b4b7a; background: #e6f0fa")
+        self.notice.show()
+
+    def _edit_text_at(self, pos):
+        if not self.commit_editor() or self._preview_page is None or not self.can_edit():
+            return
+        t = self._view_matrix()
+        point = pymupdf.Point(pos.x(), pos.y()) * ~t
+        hits = [(seg, mk, r) for seg, mk, r in self._text_spots() if point in r]
+        if not hits:
+            fields = self._doc[self._preview_page].widgets()
+            if any(point in w.rect for w in fields):
+                self._notify("Ese dato es un campo de formulario: cámbielo con Editar → Diligenciar formulario.", True)
+            return
+        seg, mk, r = min(hits, key=lambda h: h[2].width * h[2].height)
+        box = r * t
+        self._editor = TextEditor(self.view, mk.new_text if mk else seg.text,
+                                  QRectF(box.x0, box.y0, box.width, box.height), seg.size * self.zoom)
+        self._editor.segment = seg
+        self._editor.accepted.connect(self.commit_editor)
+        self._editor.cancelled.connect(self._discard_editor)
+        self._editor.start()
+
+    def _discard_editor(self):
+        editor, self._editor = self._editor, None
+        if editor is not None:
+            editor.close_quietly()
+
+    def commit_editor(self) -> bool:
+        """Aplica el texto que se está escribiendo. ``False`` si no se pudo (y explica por qué)."""
+        editor = self._editor
+        if editor is None:
+            return True
+        seg, new = editor.segment, editor.text().strip()
+        self._discard_editor()
+        return self.set_text(seg, new)
+
+    def set_text(self, seg: core.TextSegment, new: str) -> bool:
+        """Deja pendiente el cambio de ``seg`` por ``new`` (vacío: lo borra)."""
+        previous = self._text_mark(seg)
+        if new == (previous.new_text if previous else seg.text):
+            return True
+        if new == seg.text:
+            self.remove_marks([previous])
+            return True
+        mark = Mark("text", seg.page, seg.rect, origin="texto", label=seg.text, new_text=new)
+        marks = [m for m in self.marks if m.kind == "text" and m.page == seg.page and m is not previous] + [mark]
+        try:
+            with pymupdf.open() as tmp:
+                tmp.insert_pdf(self._doc, from_page=seg.page, to_page=seg.page)
+                applied = self._apply_text_marks(tmp, marks)
+        except (core.ProcesadorPdfError, RuntimeError, ValueError) as exc:
+            self._notify(str(exc), True)
+            return False
+        self.push_undo("corregir texto")
+        mark.area = applied[-1].rect
+        self.marks = [m for m in self.marks if m is not previous] + [mark]
+        self._set_modified(True)
+        self.show_preview()
+        if applied[-1].warnings:
+            self._notify(f"«{new}»: " + "; ".join(applied[-1].warnings) + ".", True)
+        return True
 
     def request_signature_image(self):
         from PySide6.QtWidgets import QFileDialog
@@ -523,7 +666,7 @@ class DocumentTab(QWidget):
             self.signature_image = p
 
     def _on_rect_drawn(self, r: QRectF):
-        if self._preview_page is None or not self.view.mode:
+        if self._preview_page is None or self.view.mode not in ("redact", "image"):
             return
         it = self.pages.currentItem()
         _, t = self._render_matrix(self._preview_page, it.data(ROLE_ROT))
@@ -645,7 +788,7 @@ class DocumentTab(QWidget):
         m = QMenu(self)
         if 0 <= index < len(page_marks):
             mk = page_marks[index]
-            label = "firma" if mk.kind == "image" else f"zona censurada ({mk.origin})"
+            label = {"image": "firma", "text": "corrección"}.get(mk.kind, f"zona censurada ({mk.origin})")
             m.addAction(f"Quitar esta {label}", lambda: self.remove_marks([mk]))
         if page_marks:
             m.addAction("Quitar todas las marcas de esta página", lambda: self.remove_marks(page_marks))
@@ -659,7 +802,10 @@ class DocumentTab(QWidget):
     def remove_marks(self, marks):
         if not marks:
             return
-        self.push_undo("quitar zonas" if len(marks) > 1 else "quitar zona")
+        if all(m.kind == "text" for m in marks):
+            self.push_undo("quitar corrección")
+        else:
+            self.push_undo("quitar zonas" if len(marks) > 1 else "quitar zona")
         ids = {id(x) for x in marks}
         self.marks = [x for x in self.marks if id(x) not in ids]
         self.selected_marks = [x for x in self.selected_marks if id(x) not in ids]
@@ -741,6 +887,7 @@ class DocumentTab(QWidget):
     # ------------------------------------------------------------ guardar
     def write_to(self, output: str | Path) -> Path:
         """Escribe el documento con todos los cambios pendientes en ``output``."""
+        self.commit_editor()
         order = [self.pages.item(i).data(ROLE_PAGE) for i in range(self.pages.count())]
         out = core.reorder(self._source, output, order, password=self.password)
         by_deg: dict[int, list[int]] = defaultdict(list)
@@ -753,14 +900,18 @@ class DocumentTab(QWidget):
         # Las marcas usan el índice original: se traducen a la nueva posición (si la página sigue).
         pos_of = {orig: pos for pos, orig in enumerate(order)}
         areas: dict[int, list] = defaultdict(list)
-        images = []
+        images, edits = [], []
         for m in self.marks:
             if m.page not in pos_of:
                 continue
             if m.kind == "redact":
                 areas[pos_of[m.page]].append(m.rect)
+            elif m.kind == "text":
+                edits.append(replace(m, page=pos_of[m.page]).edit())
             else:
                 images.append((pos_of[m.page], m.rect, m.image))
+        if edits:       # antes de censurar: una zona censurada también tapa el texto corregido
+            core.edit_text(out, out, edits, password=self.password)
         if areas:
             core.redact(out, out, areas=areas, remove_metadata=self.scrub_metadata, password=self.password)
         if images:
@@ -769,6 +920,7 @@ class DocumentTab(QWidget):
 
     def materialize(self) -> Path:
         """Ruta con el contenido actual: el original o una copia temporal con los cambios."""
+        self.commit_editor()
         if not self._modified:
             return self._source
         folder = self._temp() / "cambios"
@@ -784,6 +936,7 @@ class DocumentTab(QWidget):
         return self._materialized
 
     def save(self, output: str | Path | None = None) -> Path:
+        self.commit_editor()
         label = "guardar"
         if self.has_redactions:
             label = "aplicar censura"
